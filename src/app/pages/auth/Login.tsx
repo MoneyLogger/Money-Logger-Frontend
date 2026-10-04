@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { AuthShell, authButton, authInput } from './AuthShell';
+import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 
 export function Login() {
   const { login, isAuthenticated } = useAuth();
@@ -63,6 +64,7 @@ export function Login() {
         <button type="submit" disabled={loading} className={authButton}>
           {loading ? 'Signing in…' : 'Sign in'}
         </button>
+        <GoogleSignInButton redirectTo={from} text="signin_with" />
         <p className="text-center text-sm text-gray-600">
           New here?{' '}
           <Link to="/signup" className="text-blue-600 font-medium hover:underline">
