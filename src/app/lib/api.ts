@@ -18,6 +18,8 @@ export interface ApiUser {
   email: string;
   mobile_number?: string | null;
   is_email_verified?: boolean;
+  /** Superuser: may open the admin panel. Missing on sessions stored before this field existed. */
+  is_admin?: boolean;
 }
 
 export interface PageA<T> {
@@ -265,6 +267,66 @@ export interface NotesPage extends PageA<ApiNote> {
     archived_count: number;
     by_category: Record<ApiNoteCategory, number>;
   };
+}
+
+export type TrashModelType = 'transaction' | 'budget' | 'note' | 'saving_goal' | 'saving_transaction';
+
+export interface TrashItem {
+  id: number;
+  model_type: TrashModelType;
+  display: string;
+  user_email: string;
+  user_id: number;
+}
+
+export type AdminHealth = 'healthy' | 'caution' | 'at_risk' | 'none';
+
+export interface AdminKpi {
+  value: number;
+  /** % change vs the previous 30 days */
+  change: number;
+}
+
+export interface AdminUserRow {
+  id: number;
+  username: string;
+  name: string;
+  email: string;
+  is_active: boolean;
+  is_admin: boolean;
+  is_email_verified: boolean;
+  balance: number;
+  savings: number;
+  income: number;
+  expense: number;
+  savings_rate: number;
+  health: AdminHealth;
+  transactions: number;
+  date_joined: string | null;
+  last_active: string | null;
+}
+
+export interface AdminOverview {
+  kpis: { total_users: AdminKpi; active_users: AdminKpi; transactions: AdminKpi; money_tracked: AdminKpi };
+  series: { month: string; year: number; signups: number; active: number; transactions: number; money: number }[];
+  health: Record<AdminHealth, number>;
+  newest_users: AdminUserRow[];
+  recent_activity: { kind: 'income' | 'expense' | 'transfer' | 'saving' | 'withdraw' | 'signup'; user: string; text: string; amount: number | null; at: string }[];
+  attention: { at_risk_users: number; suspended_users: number; trash_items: number };
+}
+
+export type AdminUserFilter = 'all' | 'active' | 'at_risk' | 'suspended' | 'admins';
+export type AdminUserSort = 'joined' | 'name' | 'balance' | 'savings_rate' | 'last_active';
+
+export interface AdminUsersPage {
+  results: AdminUserRow[];
+  page: number;
+  page_size: number;
+  total_pages: number;
+  total_count: number;
+  has_next: boolean;
+  has_previous: boolean;
+  counts: Record<AdminUserFilter, number>;
 }
 
 // ---------- Token storage ----------
@@ -558,9 +620,16 @@ export const api = {
   toggleNoteArchive: (id: number) =>
     request<{ is_archived: boolean }>(`/notes/api/notes/${id}/toggle-archive/`, { method: 'POST' }),
 
-  // Admin
-  getTrash: () => request<{ items: any[] }>('/api/trash/'),
-  restoreTrash: (model_type: string, item_id: number) =>
+  // Admin (superuser only)
+  getAdminOverview: () => request<AdminOverview>('/api/admin/overview/'),
+  getAdminUsers: (query: { search?: string; filter?: AdminUserFilter; sort?: AdminUserSort; page?: number; page_size?: number } = {}) =>
+    request<AdminUsersPage>('/api/admin/users/', { query }),
+  setAdminUserStatus: (id: number, is_active: boolean) =>
+    request<{ success: boolean; is_active: boolean; message: string }>(`/api/admin/users/${id}/status/`, { method: 'POST', body: { is_active } }),
+  /** Permanent. The backend only allows it for suspended accounts. */
+  deleteAdminUser: (id: number) => request<{ success: boolean; message: string }>(`/api/admin/users/${id}/`, { method: 'DELETE' }),
+  getTrash: () => request<{ items: TrashItem[] }>('/api/trash/'),
+  restoreTrash: (model_type: TrashModelType, item_id: number) =>
     request('/api/trash/restore/', { method: 'POST', body: { model_type, item_id } }),
 };
 

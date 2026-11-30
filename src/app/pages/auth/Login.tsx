@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import { api, ApiError, errorMessage } from '../../lib/api';
-import { AuthShell, authButton, authInput } from './AuthShell';
+import { AuthSplit, PasswordInput, authButton, authInput, authLabel, authLink } from './AuthSplit';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 
 export function Login() {
@@ -13,12 +13,14 @@ export function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const from = (location.state as { from?: string } | null)?.from || '/';
   if (isAuthenticated) return <Navigate to={from} replace />;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
     setLoading(true);
     try {
       await login(email.trim(), password);
@@ -31,7 +33,7 @@ export function Login() {
         api.resendOtp({ user_id }).catch(() => {});
         navigate(`/verify-email?user_id=${user_id}&email=${encodeURIComponent(userEmail)}`);
       } else {
-        toast.error(errorMessage(err));
+        setError(errorMessage(err));
       }
     } finally {
       setLoading(false);
@@ -39,39 +41,56 @@ export function Login() {
   };
 
   return (
-    <AuthShell title="Sign in" subtitle="Track every rupee, survive every month">
-      <form onSubmit={handleSubmit} className="space-y-5">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">Email or username</label>
-          <input className={authInput} value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" />
-        </div>
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <label className="block text-sm font-medium text-gray-700">Password</label>
-            <Link to="/forgot-password" className="text-sm text-blue-600 hover:underline">
-              Forgot password?
-            </Link>
-          </div>
+    <AuthSplit title="Welcome Back" subtitle="Sign in to manage your finances.">
+      {error && <div className="mb-[18px] px-3.5 py-3 rounded-[10px] bg-[#fef2f2] border border-[#fecaca] text-[#dc2626] text-[0.85rem]">{error}</div>}
+
+      <form onSubmit={handleSubmit}>
+        <div className="mb-[18px]">
+          <label htmlFor="login-email" className={authLabel}>
+            Email or Username
+          </label>
           <input
-            type="password"
+            id="login-email"
             className={authInput}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email or username"
+            autoComplete="username"
             required
-            autoComplete="current-password"
+            autoFocus
           />
         </div>
-        <button type="submit" disabled={loading} className={authButton}>
-          {loading ? 'Signing in…' : 'Sign in'}
-        </button>
-        <GoogleSignInButton redirectTo={from} text="signin_with" />
-        <p className="text-center text-sm text-gray-600">
-          New here?{' '}
-          <Link to="/signup" className="text-blue-600 font-medium hover:underline">
-            Create an account
+        <div className="mb-[18px]">
+          <label htmlFor="login-password" className={authLabel}>
+            Password
+          </label>
+          <PasswordInput
+            id="login-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter your password"
+            autoComplete="current-password"
+            required
+          />
+        </div>
+        <div className="flex justify-end mb-[22px]">
+          <Link to="/forgot-password" className="text-[#9333ea] text-[0.85rem] font-medium hover:opacity-70">
+            Forgot Password?
           </Link>
-        </p>
+        </div>
+        <button type="submit" disabled={loading} className={authButton}>
+          {loading ? 'Signing in…' : 'Sign In'}
+        </button>
       </form>
-    </AuthShell>
+
+      <GoogleSignInButton redirectTo={from} text="signin_with" />
+
+      <p className="text-center mt-7 text-[#64748b] text-[0.9rem]">
+        Don't have an account?{' '}
+        <Link to="/signup" className={authLink}>
+          Create Account
+        </Link>
+      </p>
+    </AuthSplit>
   );
 }

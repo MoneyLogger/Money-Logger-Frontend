@@ -73,9 +73,9 @@ export function CreateGoalModal({ isOpen, onClose }: CreateGoalModalProps) {
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="bg-gradient-to-br from-white via-blue-50/30 to-purple-50/30 border-purple-200 max-w-2xl">
+      <DialogContent className="bg-white bg-gradient-to-br from-white via-blue-50/30 to-purple-50/30 border-purple-200 sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+          <DialogTitle className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
             Create New Savings Goal
           </DialogTitle>
         </DialogHeader>
@@ -84,13 +84,13 @@ export function CreateGoalModal({ isOpen, onClose }: CreateGoalModalProps) {
           {/* Emoji Selector */}
           <div className="space-y-3">
             <Label className="text-gray-700 font-semibold text-lg">Choose an Icon</Label>
-            <div className="grid grid-cols-8 gap-2">
+            <div className="grid grid-cols-6 sm:grid-cols-8 gap-2">
               {popularEmojis.map((e) => (
                 <motion.button
                   key={e}
                   type="button"
                   onClick={() => setEmoji(e)}
-                  className={`w-12 h-12 text-2xl rounded-xl border-2 transition-all ${
+                  className={`w-full aspect-square max-w-12 text-2xl rounded-xl border-2 transition-all ${
                     emoji === e
                       ? 'border-purple-600 bg-purple-100 scale-110'
                       : 'border-gray-200 hover:border-purple-300 hover:bg-purple-50'

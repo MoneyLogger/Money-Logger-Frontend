@@ -63,7 +63,7 @@ export function GoogleSignInButton({ redirectTo = '/', text = 'signin_with' }: {
         window.google.accounts.id.renderButton(containerRef.current, {
           theme: 'outline',
           size: 'large',
-          shape: 'pill',
+          shape: 'rectangular',
           text,
           width: containerRef.current.offsetWidth || 320,
         });
@@ -78,13 +78,13 @@ export function GoogleSignInButton({ redirectTo = '/', text = 'signin_with' }: {
   if (!CLIENT_ID) return null;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3 text-xs text-gray-400">
-        <div className="h-px flex-1 bg-gray-200" />
-        OR
-        <div className="h-px flex-1 bg-gray-200" />
+    <div>
+      <div className="flex items-center gap-4 my-6 text-[#94a3b8] text-[0.8rem]">
+        <div className="h-px flex-1 bg-[#e2e8f0]" />
+        OR CONTINUE WITH
+        <div className="h-px flex-1 bg-[#e2e8f0]" />
       </div>
-      <div ref={containerRef} className="flex justify-center" />
+      <div ref={containerRef} className="flex justify-center min-h-[44px]" />
     </div>
   );
 }

@@ -9,9 +9,11 @@ import { SavingsAnalytics } from '../components/SavingsAnalytics';
 import { CreateGoalModal } from '../components/CreateGoalModal';
 import { AddSavingsModal } from '../components/AddSavingsModal';
 import { AchievementsPanel } from '../components/AchievementsPanel';
+import { GoalHistory } from '../components/GoalHistory';
 
 export function SavingsVault() {
   const { savingsGoals, balances: balance, savingsStats: stats, refreshSavings, refreshBalances } = useData();
+  const [historyGoalId, setHistoryGoalId] = useState<string | null>(null);
   const [isCreateGoalOpen, setIsCreateGoalOpen] = useState(false);
   const [isAddSavingsOpen, setIsAddSavingsOpen] = useState(false);
   const [selectedGoalId, setSelectedGoalId] = useState<string>('');
@@ -38,159 +40,76 @@ export function SavingsVault() {
   };
 
   return (
-    <div className="min-h-screen pb-20">
-      {/* Hero Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-8"
-      >
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-5xl font-bold mb-2 bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent">
-              Savings Vault
-            </h1>
-            <p className="text-gray-600 text-lg">
-              Lock your money, unlock your dreams 🔐
-            </p>
-          </div>
-          <Button
-            onClick={() => setIsCreateGoalOpen(true)}
-            className="hidden md:flex items-center gap-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white px-6 py-6 text-lg rounded-2xl shadow-lg shadow-purple-500/30"
-          >
-            <Plus className="w-6 h-6" />
-            New Goal
-          </Button>
+    <div>
+      {/* Header */}
+      <div className="flex items-end justify-between gap-3 mb-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent">
+            Savings Vault
+          </h1>
+          <p className="text-sm text-gray-500 mt-0.5">Lock your money, unlock your dreams 🔐</p>
         </div>
-
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          {/* Total Saved */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.1 }}
-            className="relative p-6 rounded-3xl bg-gradient-to-br from-blue-500 to-purple-600 text-white overflow-hidden"
-          >
-            <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-10 -mt-10" />
-            <div className="relative z-10">
-              <Wallet className="w-8 h-8 mb-3 opacity-80" />
-              <p className="text-sm opacity-90 mb-1">Total Saved</p>
-              <motion.p
-                key={stats.totalSaved}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="text-3xl font-bold"
-              >
-                ₹{stats.totalSaved.toLocaleString()}
-              </motion.p>
-            </div>
-          </motion.div>
-
-          {/* Spendable Balance */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.2 }}
-            className="relative p-6 rounded-3xl bg-gradient-to-br from-green-500 to-emerald-600 text-white overflow-hidden"
-          >
-            <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-10 -mt-10" />
-            <div className="relative z-10">
-              <TrendingUp className="w-8 h-8 mb-3 opacity-80" />
-              <p className="text-sm opacity-90 mb-1">Spendable Money</p>
-              <motion.p
-                key={balance.spendable}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="text-3xl font-bold"
-              >
-                ₹{balance.spendable.toLocaleString()}
-              </motion.p>
-            </div>
-          </motion.div>
-
-          {/* Monthly Savings */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.3 }}
-            className="relative p-6 rounded-3xl bg-gradient-to-br from-pink-500 to-rose-600 text-white overflow-hidden"
-          >
-            <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-10 -mt-10" />
-            <div className="relative z-10">
-              <Target className="w-8 h-8 mb-3 opacity-80" />
-              <p className="text-sm opacity-90 mb-1">This Month</p>
-              <motion.p
-                key={stats.monthlySavings}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="text-3xl font-bold"
-              >
-                ₹{stats.monthlySavings.toLocaleString()}
-              </motion.p>
-            </div>
-          </motion.div>
-
-          {/* Health Score */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.4 }}
-            className="relative p-6 rounded-3xl bg-gradient-to-br from-orange-500 to-amber-600 text-white overflow-hidden"
-          >
-            <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-10 -mt-10" />
-            <div className="relative z-10">
-              <Zap className="w-8 h-8 mb-3 opacity-80" />
-              <p className="text-sm opacity-90 mb-1">Health Score</p>
-              <div className="flex items-end gap-2">
-                <motion.p
-                  key={stats.savingHealthScore}
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="text-3xl font-bold"
-                >
-                  {stats.savingHealthScore}
-                </motion.p>
-                <span className="text-xl opacity-80 mb-0.5">/100</span>
-              </div>
-            </div>
-          </motion.div>
-        </div>
-
-        {/* Level & XP Bar */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-          className="p-6 rounded-3xl bg-gradient-to-r from-purple-500/10 to-pink-500/10 border border-purple-200 backdrop-blur-sm"
+        <button
+          onClick={() => setIsCreateGoalOpen(true)}
+          className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-sm font-semibold shadow-sm hover:shadow-md"
         >
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-purple-600 to-pink-600 flex items-center justify-center text-white font-bold text-lg">
-                {stats.level}
-              </div>
-              <div>
-                <p className="font-bold text-gray-900">Level {stats.level} Saver</p>
-                <p className="text-sm text-gray-600">
-                  {Math.round(stats.xp)}% to Level {stats.level + 1}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Award className="w-5 h-5 text-purple-600" />
-              <span className="text-sm font-medium text-gray-700">{stats.activeGoals} active • {stats.completedGoals} completed</span>
-            </div>
-          </div>
-          <div className="w-full h-3 bg-gray-200 rounded-full overflow-hidden">
+          <Plus className="w-4 h-4" /> New goal
+        </button>
+      </div>
+
+      {/* Summary tiles: compact, colourful */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3">
+        {[
+          { label: 'Total saved', value: `₹${stats.totalSaved.toLocaleString()}`, icon: Wallet, bg: 'from-blue-500 to-purple-600' },
+          { label: 'Spendable', value: `₹${balance.spendable.toLocaleString()}`, icon: TrendingUp, bg: 'from-green-500 to-emerald-600' },
+          { label: 'This month', value: `₹${stats.monthlySavings.toLocaleString()}`, icon: Target, bg: 'from-pink-500 to-rose-600' },
+          { label: 'Health score', value: `${stats.savingHealthScore}`, suffix: '/100', icon: Zap, bg: 'from-orange-500 to-amber-600' },
+        ].map((t, i) => {
+          const TIcon = t.icon;
+          return (
             <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${stats.xp}%` }}
-              transition={{ duration: 1, delay: 0.6 }}
-              className="h-full bg-gradient-to-r from-purple-600 to-pink-600"
-            />
+              key={t.label}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.05 }}
+              className={`px-3.5 py-3 rounded-2xl bg-gradient-to-br ${t.bg} text-white shadow-sm min-w-0`}
+            >
+              <p className="flex items-center gap-1.5 text-xs text-white/85">
+                <TIcon className="w-3.5 h-3.5" /> {t.label}
+              </p>
+              <p className="mt-1 text-lg sm:text-2xl font-bold truncate">
+                {t.value}
+                {t.suffix && <span className="text-sm font-medium text-white/75"> {t.suffix}</span>}
+              </p>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {/* Level: one compact row */}
+      <div className="mb-6 sm:mb-8 px-3.5 py-3 rounded-2xl bg-white/80 border border-purple-200/70">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 shrink-0 rounded-full bg-gradient-to-br from-purple-600 to-pink-600 flex items-center justify-center text-white font-bold text-sm">
+            {stats.level}
           </div>
-        </motion.div>
-      </motion.div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-gray-900 truncate">
+              Level {stats.level} saver <span className="font-normal text-gray-500">· {Math.round(stats.xp)}% to level {stats.level + 1}</span>
+            </p>
+            <div className="mt-1.5 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+              <motion.div
+                initial={{ width: 0 }}
+                animate={{ width: `${stats.xp}%` }}
+                transition={{ duration: 1, delay: 0.3 }}
+                className="h-full bg-gradient-to-r from-purple-600 to-pink-600"
+              />
+            </div>
+          </div>
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 whitespace-nowrap">
+            <Award className="w-4 h-4 text-purple-600" /> {stats.activeGoals} active · {stats.completedGoals} done
+          </span>
+        </div>
+      </div>
 
       {/* AI Insights */}
       <AIInsightsCard />
@@ -198,17 +117,18 @@ export function SavingsVault() {
       {/* Active Goals */}
       {activeGoals.length > 0 && (
         <div className="mb-12">
-          <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2">
+          <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-4 sm:mb-6 flex items-center gap-2">
             <Target className="w-6 h-6 text-purple-600" />
             Active Goals
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-6 items-stretch">
             {activeGoals.map((goal, index) => (
               <SavingsGoalCard
                 key={goal.id}
                 goal={goal}
                 onQuickAdd={handleQuickAdd}
                 onWithdraw={handleWithdraw}
+                onHistory={(g) => setHistoryGoalId(g.id)}
                 index={index}
               />
             ))}
@@ -219,17 +139,18 @@ export function SavingsVault() {
       {/* Completed Goals */}
       {completedGoals.length > 0 && (
         <div className="mb-12">
-          <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2">
+          <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-4 sm:mb-6 flex items-center gap-2">
             <Award className="w-6 h-6 text-green-600" />
             Completed Goals
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-6 items-stretch">
             {completedGoals.map((goal, index) => (
               <SavingsGoalCard
                 key={goal.id}
                 goal={goal}
                 onQuickAdd={handleQuickAdd}
                 onWithdraw={handleWithdraw}
+                onHistory={(g) => setHistoryGoalId(g.id)}
                 index={index}
               />
             ))}
@@ -253,7 +174,7 @@ export function SavingsVault() {
           </p>
           <Button
             onClick={() => setIsCreateGoalOpen(true)}
-            className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white px-8 py-6 text-lg rounded-2xl shadow-lg shadow-purple-500/30"
+            className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white px-6 sm:px-8 py-5 sm:py-6 text-base sm:text-lg rounded-2xl shadow-lg shadow-purple-500/30"
           >
             <Plus className="w-6 h-6 mr-2" />
             Create Your First Goal
@@ -272,15 +193,18 @@ export function SavingsVault() {
         initial={{ scale: 0, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ delay: 0.3 }}
-        className="md:hidden fixed bottom-24 right-6 z-50"
+        className="md:hidden fixed right-4 z-40 bottom-[calc(5.25rem+env(safe-area-inset-bottom))]"
       >
         <Button
           onClick={() => setIsCreateGoalOpen(true)}
-          className="w-16 h-16 rounded-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white shadow-2xl shadow-purple-500/50"
+          className="w-14 h-14 rounded-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white shadow-2xl shadow-purple-500/50"
         >
-          <Plus className="w-8 h-8" />
+          <Plus className="w-7 h-7" />
         </Button>
       </motion.div>
+
+      {/* Goal history */}
+      <GoalHistory goal={savingsGoals.find((g) => g.id === historyGoalId) ?? null} onClose={() => setHistoryGoalId(null)} />
 
       {/* Modals */}
       <CreateGoalModal isOpen={isCreateGoalOpen} onClose={() => setIsCreateGoalOpen(false)} />

@@ -7,12 +7,15 @@ interface AuthContextType {
   login: (emailOrUsername: string, password: string) => Promise<void>;
   completeLogin: (access: string, refresh: string, user: ApiUser) => void;
   logout: () => Promise<void>;
+  /** True once the start-up profile refresh has finished (or wasn't needed). */
+  profileChecked: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<ApiUser | null>(() => (tokens.access ? getStoredUser() : null));
+  const [profileChecked, setProfileChecked] = useState(() => !tokens.access);
 
   const completeLogin = useCallback((access: string, refresh: string, u: ApiUser) => {
     tokens.set(access, refresh);
@@ -41,6 +44,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  // Refresh the stored user on start-up so newer fields (e.g. is_admin) are current
+  // even for sessions saved before they existed.
+  useEffect(() => {
+    if (!tokens.access) return setProfileChecked(true);
+    api
+      .getProfile()
+      .then(({ user: fresh }) => {
+        setUser((prev) => {
+          if (!prev) return prev;
+          const merged = { ...prev, ...fresh };
+          storeUser(merged);
+          return merged;
+        });
+      })
+      .catch(() => {
+        // Offline or token issue: keep the stored user; the API layer handles expiry.
+      })
+      .finally(() => setProfileChecked(true));
+  }, []);
+
   useEffect(() => {
     const onExpired = () => setUser(null);
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
@@ -48,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, login, completeLogin, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, login, completeLogin, logout, profileChecked }}>
       {children}
     </AuthContext.Provider>
   );

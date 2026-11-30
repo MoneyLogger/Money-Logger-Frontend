@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { SavingsGoal, useData } from '../context/DataContext';
-import { Plus, Minus, Trash2, Clock, CheckCircle2, PauseCircle } from 'lucide-react';
-import { Button } from './ui/button';
-import { Progress } from './ui/progress';
+import { Plus, Minus, Trash2, Clock, CheckCircle2, PauseCircle, History } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog';
 import { toast } from 'sonner';
 import Confetti from 'react-confetti';
@@ -13,6 +11,8 @@ interface SavingsGoalCardProps {
   goal: SavingsGoal;
   onQuickAdd: (goalId: string) => void;
   onWithdraw: (goalId: string) => void;
+  /** Opens this goal's savings history. */
+  onHistory: (goal: SavingsGoal) => void;
   index: number;
 }
 
@@ -40,9 +40,8 @@ const statusConfig = {
   },
 };
 
-export function SavingsGoalCard({ goal, onQuickAdd, onWithdraw, index }: SavingsGoalCardProps) {
+export function SavingsGoalCard({ goal, onQuickAdd, onWithdraw, onHistory, index }: SavingsGoalCardProps) {
   const { deleteSavingsGoal } = useData();
-  const [showActions, setShowActions] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
 
@@ -95,131 +94,102 @@ export function SavingsGoalCard({ goal, onQuickAdd, onWithdraw, index }: Savings
       )}
 
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: index * 0.1 }}
-        whileHover={{ scale: 1.02, y: -5 }}
-        onHoverStart={() => setShowActions(true)}
-        onHoverEnd={() => setShowActions(false)}
-        className={`relative p-6 rounded-3xl bg-gradient-to-br from-white via-blue-50/30 to-purple-50/30 border border-purple-200/50 shadow-lg hover:shadow-2xl transition-all overflow-hidden ${
-          goal.status === 'completed' ? 'opacity-90' : ''
+        transition={{ delay: index * 0.06 }}
+        whileHover={{ y: -3 }}
+        className={`relative h-full flex flex-col p-4 rounded-2xl bg-white/90 border border-purple-200/50 shadow-sm hover:shadow-md transition-shadow ${
+          goal.status === 'completed' ? 'opacity-95' : ''
         }`}
       >
-        {/* Decorative Background */}
-        <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-purple-200/30 to-pink-200/30 rounded-full blur-3xl -mr-10 -mt-10" />
+        {/* Header: emoji · title · status */}
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 shrink-0 rounded-xl bg-purple-50 flex items-center justify-center text-2xl">{goal.emoji}</div>
+          <h3 className="flex-1 min-w-0 text-base font-bold text-gray-900 truncate">{goal.title}</h3>
+          <span className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${config.bg} ${config.color}`}>
+            <StatusIcon className="w-3 h-3" />
+            {config.label}
+          </span>
+        </div>
 
-        <div className="relative z-10">
-          {/* Header */}
-          <div className="flex items-start justify-between mb-4">
-            <div className="text-5xl mb-2">{goal.emoji}</div>
-            <div className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 ${config.bg} ${config.color}`}>
-              <span>{config.emoji}</span>
-              <span>{config.label}</span>
-            </div>
-          </div>
-
-          {/* Title */}
-          <h3 className="text-xl font-bold text-gray-900 mb-4 line-clamp-2">
-            {goal.title}
-          </h3>
-
-          {/* Progress */}
-          <div className="mb-4">
-            <div className="flex justify-between items-baseline mb-2">
-              <span className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-                ₹{goal.currentAmount.toLocaleString()}
-              </span>
-              <span className="text-sm text-gray-600">
-                / ₹{goal.targetAmount.toLocaleString()}
-              </span>
-            </div>
-            <Progress value={progress} className="h-3" />
-            <div className="flex justify-between items-center mt-2">
-              <span className="text-sm font-semibold text-purple-600">
-                {Math.round(progress)}% Complete
-              </span>
-              {remaining > 0 && (
-                <span className="text-sm text-gray-600">
-                  ₹{remaining.toLocaleString()} left
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Deadline */}
-          <div className="flex items-center gap-2 text-sm text-gray-600 mb-4">
-            <Clock className="w-4 h-4" />
+        {/* Amount + progress */}
+        <div className="mt-3 flex items-baseline justify-between gap-2">
+          <span className="text-lg font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+            ₹{goal.currentAmount.toLocaleString()}
+          </span>
+          <span className="text-xs text-gray-500 whitespace-nowrap">of ₹{goal.targetAmount.toLocaleString()}</span>
+        </div>
+        <div className="mt-1.5 h-2 rounded-full bg-gray-100 overflow-hidden">
+          <motion.div
+            initial={{ width: 0 }}
+            animate={{ width: `${Math.min(100, progress)}%` }}
+            transition={{ duration: 0.8, delay: 0.2 }}
+            className={`h-full rounded-full bg-gradient-to-r ${progress >= 100 ? 'from-green-500 to-emerald-500' : 'from-blue-500 via-purple-500 to-pink-500'}`}
+          />
+        </div>
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-purple-600">
+            {Math.round(progress)}%{remaining > 0 && <span className="font-normal text-gray-500"> · ₹{remaining.toLocaleString()} left</span>}
+          </span>
+          <span className="inline-flex items-center gap-1 text-gray-500 whitespace-nowrap">
+            <Clock className="w-3 h-3" />
             {goal.status === 'completed' ? (
-              <span className="text-green-600 font-medium">Achieved!</span>
+              <span className="text-green-600 font-medium">Achieved</span>
             ) : daysRemaining === null ? (
-              <span>No deadline</span>
+              'No deadline'
             ) : daysRemaining > 0 ? (
-              <span>{daysRemaining} days remaining</span>
+              `${daysRemaining}d left`
             ) : (
-              <span className="text-red-600">Overdue</span>
+              <span className="text-red-600 font-medium">Overdue</span>
             )}
-          </div>
+          </span>
+        </div>
 
-          {/* Actions */}
-          {goal.status !== 'completed' && (
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: showActions ? 1 : 0, y: showActions ? 0 : 10 }}
-              className="flex gap-2"
+        {/* Actions */}
+        <div className="mt-3 pt-3 border-t border-gray-100 flex items-center gap-1.5 mt-auto">
+          {goal.status !== 'completed' ? (
+            <button
+              type="button"
+              onClick={handleQuickAdd}
+              className="shrink-0 inline-flex items-center justify-center gap-1 h-9 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-sm font-semibold hover:shadow-md"
             >
-              <Button
-                onClick={handleQuickAdd}
-                className="flex-1 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl"
-              >
-                <Plus className="w-4 h-4 mr-1" />
-                Add Money
-              </Button>
-              {goal.currentAmount > 0 && (
-                <Button
-                  onClick={() => onWithdraw(goal.id)}
-                  variant="outline"
-                  className="px-3 border-purple-200 text-purple-600 hover:bg-purple-50 rounded-xl"
-                  title="Withdraw"
-                >
-                  <Minus className="w-4 h-4" />
-                </Button>
-              )}
-              <Button
-                onClick={() => setShowDeleteDialog(true)}
-                variant="outline"
-                className="px-3 border-red-200 text-red-600 hover:bg-red-50 rounded-xl"
-              >
-                <Trash2 className="w-4 h-4" />
-              </Button>
-            </motion.div>
+              <Plus className="w-4 h-4" /> Add
+            </button>
+          ) : (
+            <span className="shrink-0 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl bg-green-50 text-green-700 text-sm font-semibold">
+              <CheckCircle2 className="w-4 h-4" /> Goal achieved
+            </span>
           )}
-
-          {/* Completed Badge */}
-          {goal.status === 'completed' && (
-            <div className="flex items-center justify-center gap-2 p-3 bg-gradient-to-r from-green-100 to-emerald-100 rounded-xl border border-green-200">
-              <CheckCircle2 className="w-5 h-5 text-green-600" />
-              <span className="text-green-700 font-semibold">Goal Achieved! 🎉</span>
-            </div>
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={() => onHistory(goal)}
+            className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-gray-200 text-purple-600 hover:bg-purple-50"
+            title="History"
+            aria-label="History"
+          >
+            <History className="w-4 h-4" />
+          </button>
+          {goal.currentAmount > 0 && (
+            <button
+              type="button"
+              onClick={() => onWithdraw(goal.id)}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-gray-200 text-purple-600 hover:bg-purple-50"
+              title="Withdraw"
+              aria-label="Withdraw"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
           )}
-          {goal.status === 'completed' && (
-            <div className="flex gap-2 mt-3">
-              <Button
-                onClick={() => onWithdraw(goal.id)}
-                variant="outline"
-                className="flex-1 border-purple-200 text-purple-600 hover:bg-purple-50 rounded-xl"
-              >
-                <Minus className="w-4 h-4 mr-1" />
-                Withdraw
-              </Button>
-              <Button
-                onClick={() => setShowDeleteDialog(true)}
-                variant="outline"
-                className="px-3 border-red-200 text-red-600 hover:bg-red-50 rounded-xl"
-              >
-                <Trash2 className="w-4 h-4" />
-              </Button>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowDeleteDialog(true)}
+            className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-red-200 text-red-600 hover:bg-red-50"
+            title="Delete goal"
+            aria-label="Delete goal"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
         </div>
       </motion.div>
 

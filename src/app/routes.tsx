@@ -1,4 +1,4 @@
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
 import { Layout } from "./components/Layout";
 import { Dashboard } from "./pages/Dashboard";
 import { AddTransaction } from "./pages/AddTransaction";
@@ -10,13 +10,17 @@ import { SavingsVault } from "./pages/SavingsVault";
 import { AdminLayout } from "./components/admin/AdminLayout";
 import { AdminDashboard } from "./pages/admin/AdminDashboard";
 import { AdminUsers } from "./pages/admin/AdminUsers";
+import { AdminTrash } from "./pages/admin/AdminTrash";
 import { RequireAuth } from "./components/RequireAuth";
+import { RequireAdmin } from "./components/RequireAdmin";
 import { Login } from "./pages/auth/Login";
+import { Landing } from "./pages/Landing";
 import { Signup } from "./pages/auth/Signup";
 import { VerifyEmail } from "./pages/auth/VerifyEmail";
 import { ForgotPassword } from "./pages/auth/ForgotPassword";
 
 export const router = createBrowserRouter([
+  { path: "/welcome", Component: Landing },
   { path: "/login", Component: Login },
   { path: "/signup", Component: Signup },
   { path: "/verify-email", Component: VerifyEmail },
@@ -38,22 +42,20 @@ export const router = createBrowserRouter([
         ],
       },
       {
-        path: "/admin",
-        Component: AdminLayout,
+        // Admin pages: superusers only
+        Component: RequireAdmin,
         children: [
-          { index: true, Component: AdminDashboard },
-          { path: "users", Component: AdminUsers },
-          { path: "transactions", Component: AdminDashboard },
-          { path: "savings", Component: AdminDashboard },
-          { path: "notes", Component: AdminDashboard },
-          { path: "predictions", Component: AdminDashboard },
-          { path: "analytics", Component: AdminDashboard },
-          { path: "notifications", Component: AdminDashboard },
-          { path: "security", Component: AdminDashboard },
-          { path: "database", Component: AdminDashboard },
-          { path: "exports", Component: AdminDashboard },
-          { path: "logs", Component: AdminDashboard },
-          { path: "settings", Component: AdminDashboard },
+          {
+            path: "/admin",
+            Component: AdminLayout,
+            children: [
+              { index: true, Component: AdminDashboard },
+              { path: "users", Component: AdminUsers },
+              { path: "trash", Component: AdminTrash },
+              // Old placeholder sections had no real screens; send them to the overview.
+              { path: "*", element: <Navigate to="/admin" replace /> },
+            ],
+          },
         ],
       },
     ],

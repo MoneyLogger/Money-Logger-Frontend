@@ -53,13 +53,13 @@ export function AIInsightsCard() {
   });
 
   return (
-    <div className="mb-12">
-      <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-        <Sparkles className="w-6 h-6 text-purple-600" />
+    <section className="mb-8 sm:mb-12">
+      <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-4 sm:mb-6 flex items-center gap-2">
+        <Sparkles className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" />
         AI Savings Coach
       </h2>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
         {insights.map((insight, index) => {
           const Icon = insight.icon;
           return (
@@ -68,21 +68,21 @@ export function AIInsightsCard() {
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: index * 0.1 }}
-              whileHover={{ scale: 1.02 }}
-              className="relative p-6 rounded-3xl bg-white/80 backdrop-blur-sm border border-purple-200/50 shadow-lg overflow-hidden group"
+              whileHover={{ y: -2 }}
+              className="relative h-full p-4 sm:p-5 rounded-2xl bg-white/80 backdrop-blur-sm border border-purple-200/50 shadow-lg overflow-hidden group"
             >
               {/* Gradient Background */}
               <div className={`absolute inset-0 bg-gradient-to-br ${insight.color} opacity-5 group-hover:opacity-10 transition-opacity`} />
 
-              <div className="relative z-10 flex gap-4">
+              <div className="relative z-10 flex items-center gap-3 sm:gap-4">
                 {/* Icon */}
-                <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${insight.color} flex items-center justify-center flex-shrink-0 shadow-lg`}>
-                  <Icon className="w-6 h-6 text-white" />
+                <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-gradient-to-br ${insight.color} flex items-center justify-center flex-shrink-0 shadow-md`}>
+                  <Icon className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
                 </div>
 
                 {/* Content */}
-                <div className="flex-1">
-                  <p className="text-gray-900 font-medium leading-relaxed">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm sm:text-base text-gray-900 font-medium leading-snug">
                     {insight.text}
                   </p>
                 </div>
@@ -94,6 +94,6 @@ export function AIInsightsCard() {
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

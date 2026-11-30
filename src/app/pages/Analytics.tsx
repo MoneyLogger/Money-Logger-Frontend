@@ -1,416 +1,377 @@
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import { useData } from '../context/DataContext';
-import { TrendingUp, BarChart3, PieChart as PieChartIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ArrowUpCircle, ArrowDownCircle, Scale, Receipt, AlertTriangle } from 'lucide-react';
 import { motion } from 'motion/react';
-import {
-  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
-} from 'recharts';
+import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { api, toNum } from '../lib/api';
 import { useApi } from '../lib/useApi';
+import { useIsMobile } from '../components/ui/use-mobile';
+import { ChartLegend, useHiddenSeries } from '../components/ChartLegend';
+import { chartMargin, gridProps, xAxisProps, yAxisProps, tooltipProps } from '../lib/chart';
+
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+/** Scatter-style point: drawn only on days that actually had money moving. */
+const scatterDot =
+  (color: string) =>
+  ({ cx, cy, value, index }: { cx?: number; cy?: number; value?: number; index?: number }) =>
+    value && value > 0 && cx != null && cy != null ? (
+      <circle key={index} cx={cx} cy={cy} r={3.5} fill={color} stroke="#fff" strokeWidth={1.5} />
+    ) : (
+      <g key={index} />
+    );
+
+const COLORS = ['#8b5cf6', '#3b82f6', '#ec4899', '#f59e0b', '#10b981', '#ef4444', '#06b6d4', '#6366f1', '#14b8a6', '#f97316'];
+
+function Card({ className = '', children }: { className?: string; children: ReactNode }) {
+  return <div className={`rounded-2xl bg-white/90 border border-gray-200/70 shadow-sm ${className}`}>{children}</div>;
+}
+
+function Stat({ icon: Icon, label, value, tint, hint }: { icon: typeof Receipt; label: string; value: string; tint: string; hint?: string }) {
+  return (
+    <div className="p-4 sm:p-5 min-w-0">
+      <div className="flex items-center gap-1.5 text-xs text-gray-500">
+        <Icon className={`w-3.5 h-3.5 ${tint}`} />
+        <span className="truncate">{label}</span>
+      </div>
+      <p className={`mt-1.5 text-lg sm:text-xl font-bold truncate ${tint}`}>{value}</p>
+      {hint && <p className="text-[11px] text-gray-400 truncate">{hint}</p>}
+    </div>
+  );
+}
 
 export function Analytics() {
+  const isMobile = useIsMobile();
   const { dataVersion } = useData();
   const now = new Date();
   const [period, setPeriod] = useState({ month: now.getMonth() + 1, year: now.getFullYear() });
-  const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set());
+  const [view, setView] = useState<'daily' | 'year'>('daily');
+  const series = useHiddenSeries();
+  const [showAllSpend, setShowAllSpend] = useState(false);
 
-  const { data, error } = useApi(() => api.getAnalytics(period.month, period.year), [period.month, period.year, dataVersion]);
+  const { data, error, loading } = useApi(() => api.getAnalytics(period.month, period.year), [period.month, period.year, dataVersion]);
 
   const monthShort = data?.month_name?.slice(0, 3) ?? '';
+  const income = toNum(data?.month_income);
+  const expense = toNum(data?.month_expense);
+  const net = toNum(data?.month_balance);
+  const savingsRate = income > 0 ? (net / income) * 100 : 0;
 
-  // Daily income vs expense
   const dailyData = (data?.daily_labels ?? []).map((label, i) => ({
-    date: `${monthShort} ${label.padStart(2, '0')}`,
+    label: `${label.padStart(2, '0')} ${monthShort}`,
     income: data?.daily_income[i] ?? 0,
     expense: data?.daily_expense[i] ?? 0,
   }));
-
-  // Category breakdown (selected month)
-  const categoryMap = new Map<string, { income: number; expense: number }>();
-  data?.category_income.forEach(({ category, total }) => {
-    categoryMap.set(category, { income: total, expense: categoryMap.get(category)?.expense ?? 0 });
-  });
-  data?.category_expense.forEach(({ category, total }) => {
-    categoryMap.set(category, { income: categoryMap.get(category)?.income ?? 0, expense: total });
-  });
-
-  const categoryData = Array.from(categoryMap.entries())
-    .map(([name, d]) => ({
-      name,
-      income: d.income,
-      expense: d.expense,
-      total: d.income + d.expense,
-    }))
-    .sort((a, b) => b.total - a.total);
-
-  // Pie chart data for expenses
-  const expensePieData = (data?.category_expense ?? [])
-    .map(({ category, total }) => ({ name: category, value: total }))
-    .filter(d => d.value > 0)
-    .sort((a, b) => b.value - a.value);
-
   const yearlyData = (data?.month_labels ?? []).map((label, i) => ({
-    month: label.slice(0, 3),
+    label: label.slice(0, 3),
     income: data?.yearly_income[i] ?? 0,
     expense: data?.yearly_expense[i] ?? 0,
   }));
+  const yearIncome = yearlyData.reduce((s, d) => s + d.income, 0);
+  const yearExpense = yearlyData.reduce((s, d) => s + d.expense, 0);
 
-  const COLORS = [
-    '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b',
-    '#10b981', '#ef4444', '#06b6d4', '#6366f1',
-    '#14b8a6', '#f97316'
-  ];
+  const spend = (data?.category_expense ?? [])
+    .map(({ category, total }) => ({ name: category, value: total }))
+    .filter((d) => d.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const spendTotal = spend.reduce((s, d) => s + d.value, 0);
+  const spendShown = showAllSpend ? spend : spend.slice(0, 6);
 
-  const toggleCategory = (category: string) => {
-    setSelectedCategories(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(category)) {
-        newSet.delete(category);
-      } else {
-        newSet.add(category);
-      }
-      return newSet;
-    });
+  const sources = (data?.category_income ?? [])
+    .map(({ category, total }) => ({ name: category, value: total }))
+    .filter((d) => d.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const sourcesTotal = sources.reduce((s, d) => s + d.value, 0);
+
+  const categoryMap = new Map<string, { income: number; expense: number }>();
+  data?.category_income.forEach(({ category, total }) => categoryMap.set(category, { income: total, expense: categoryMap.get(category)?.expense ?? 0 }));
+  data?.category_expense.forEach(({ category, total }) => categoryMap.set(category, { income: categoryMap.get(category)?.income ?? 0, expense: total }));
+  const categories = Array.from(categoryMap.entries())
+    .map(([name, d]) => ({ name, ...d, net: d.income - d.expense }))
+    .sort((a, b) => b.income + b.expense - (a.income + a.expense));
+  const colorOf = (name: string) => {
+    const i = spend.findIndex((s) => s.name === name);
+    return i >= 0 ? COLORS[i % COLORS.length] : '#10b981';
   };
 
-  const filteredCategoryData = selectedCategories.size === 0
-    ? categoryData
-    : categoryData.filter(d => selectedCategories.has(d.name));
+  const flowData = view === 'daily' ? dailyData : yearlyData;
+  const flowLegend = [
+    { key: 'income', label: 'Income', color: '#10b981', hasData: flowData.some((d) => d.income > 0) },
+    { key: 'expense', label: 'Expense', color: '#ef4444', hasData: flowData.some((d) => d.expense > 0) },
+  ];
 
   return (
-    <div className="space-y-8 pb-20 md:pb-8">
+    <div className="space-y-4 sm:space-y-6">
       {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex items-center justify-between flex-wrap gap-4"
-      >
-        <div className="flex items-center gap-4">
-          <div className="p-4 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl shadow-lg">
-            <BarChart3 className="w-8 h-8 text-white" />
-          </div>
-          <div>
-            <h1 className="text-3xl font-bold">Analytics</h1>
-            <p className="text-gray-600">Visualize your financial data</p>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Analytics</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Where your money came from and where it went</p>
         </div>
-
-        <div className="flex items-center gap-2 bg-white/80 backdrop-blur-sm rounded-xl border border-gray-200/50 shadow-sm p-1">
+        <div className="self-start sm:self-auto flex items-center gap-1 p-1 rounded-xl bg-white border border-gray-200">
           <button
             onClick={() => data && setPeriod({ month: data.prev_month, year: data.prev_year })}
-            className="p-2 rounded-lg hover:bg-gray-100"
+            className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
             aria-label="Previous month"
           >
-            <ChevronLeft className="w-5 h-5" />
+            <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="px-2 font-semibold min-w-[140px] text-center">
+          <span className="px-2 min-w-[120px] text-center text-sm font-semibold text-gray-800 whitespace-nowrap">
             {data ? `${data.month_name} ${data.selected_year}` : '…'}
           </span>
           <button
             onClick={() => data && setPeriod({ month: data.next_month, year: data.next_year })}
-            className="p-2 rounded-lg hover:bg-gray-100"
+            className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
             aria-label="Next month"
           >
-            <ChevronRight className="w-5 h-5" />
+            <ChevronRight className="w-4 h-4" />
           </button>
         </div>
-      </motion.div>
+      </div>
 
-      {error && <p className="text-red-600">{error}</p>}
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {!data && !error && <p className="py-16 text-center text-gray-500">{loading ? 'Loading analytics…' : null}</p>}
 
       {data && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[
-            { label: 'Month Income', value: `₹${toNum(data.month_income).toLocaleString()}`, color: 'text-green-600' },
-            { label: 'Month Expense', value: `₹${toNum(data.month_expense).toLocaleString()}`, color: 'text-red-600' },
-            { label: 'Month Balance', value: `₹${toNum(data.month_balance).toLocaleString()}`, color: toNum(data.month_balance) >= 0 ? 'text-blue-600' : 'text-red-600' },
-            { label: 'Transactions', value: data.month_transaction_count.toLocaleString(), color: 'text-purple-600' },
-          ].map(card => (
-            <div key={card.label} className="p-4 bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-sm">
-              <p className="text-xs text-gray-600 mb-1">{card.label}</p>
-              <p className={`text-xl font-bold ${card.color}`}>{card.value}</p>
+        <>
+          {data.warning_message && (
+            <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              {data.warning_message}
             </div>
-          ))}
-        </div>
-      )}
+          )}
 
-      {data?.warning_message && (
-        <div className="px-5 py-3 rounded-2xl bg-orange-50 border border-orange-200 text-orange-800 text-sm">
-          {data.warning_message}
-        </div>
-      )}
+          {/* Month summary */}
+          <Card className="grid grid-cols-2 md:grid-cols-4 [&>*]:border-gray-100 [&>*:nth-child(odd)]:border-r [&>*:nth-child(-n+2)]:border-b md:[&>*]:border-b-0 md:[&>*:not(:last-child)]:border-r md:[&>*:last-child]:border-r-0">
+            <Stat icon={ArrowUpCircle} label="Income" value={inr(income)} tint="text-emerald-600" />
+            <Stat icon={ArrowDownCircle} label="Expense" value={inr(expense)} tint="text-red-600" />
+            <Stat
+              icon={Scale}
+              label="Net"
+              value={`${net < 0 ? '-' : ''}${inr(Math.abs(net))}`}
+              tint={net >= 0 ? 'text-gray-900' : 'text-red-600'}
+              hint={income > 0 ? `${savingsRate.toFixed(0)}% of income kept` : undefined}
+            />
+            <Stat icon={Receipt} label="Transactions" value={data.month_transaction_count.toLocaleString('en-IN')} tint="text-gray-900" hint={`in ${data.month_name}`} />
+          </Card>
 
-      {/* Daily Income vs Expense Line Chart */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg p-6"
-      >
-        <div className="flex items-center gap-3 mb-6">
-          <TrendingUp className="w-6 h-6 text-blue-600" />
-          <h2 className="text-xl font-bold">Daily Income vs Expense</h2>
-        </div>
-        
-        <ResponsiveContainer width="100%" height={350}>
-          <LineChart data={dailyData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis 
-              dataKey="date" 
-              stroke="#6b7280"
-              tick={{ fontSize: 12 }}
-              interval="preserveStartEnd"
-            />
-            <YAxis stroke="#6b7280" />
-            <Tooltip 
-              contentStyle={{ 
-                backgroundColor: 'rgba(255, 255, 255, 0.95)', 
-                border: '1px solid #e5e7eb',
-                borderRadius: '12px',
-                boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)'
-              }}
-              formatter={(value: number) => `₹${value.toLocaleString()}`}
-            />
-            <Legend />
-            <Line 
-              type="monotone" 
-              dataKey="income" 
-              stroke="#10b981" 
-              strokeWidth={3}
-              dot={{ fill: '#10b981', r: 4 }}
-              activeDot={{ r: 6 }}
-            />
-            <Line 
-              type="monotone" 
-              dataKey="expense" 
-              stroke="#ef4444" 
-              strokeWidth={3}
-              dot={{ fill: '#ef4444', r: 4 }}
-              activeDot={{ r: 6 }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
-      </motion.div>
-      
-      {/* Yearly Overview */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.15 }}
-        className="bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg p-6"
-      >
-        <div className="flex items-center gap-3 mb-6">
-          <BarChart3 className="w-6 h-6 text-blue-600" />
-          <h2 className="text-xl font-bold">{data?.selected_year ?? ''} Overview</h2>
-        </div>
-
-        <ResponsiveContainer width="100%" height={300}>
-          <BarChart data={yearlyData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis dataKey="month" stroke="#6b7280" tick={{ fontSize: 12 }} />
-            <YAxis stroke="#6b7280" />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                border: '1px solid #e5e7eb',
-                borderRadius: '12px',
-                boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)'
-              }}
-              formatter={(value: number) => `₹${value.toLocaleString()}`}
-            />
-            <Legend />
-            <Bar dataKey="income" fill="#10b981" radius={[8, 8, 0, 0]} />
-            <Bar dataKey="expense" fill="#ef4444" radius={[8, 8, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
-      </motion.div>
-
-      {/* Category Breakdown Bar Chart */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg p-6"
-      >
-        <div className="flex items-center gap-3 mb-6">
-          <BarChart3 className="w-6 h-6 text-purple-600" />
-          <h2 className="text-xl font-bold">Category Breakdown</h2>
-        </div>
-        
-        <ResponsiveContainer width="100%" height={350}>
-          <BarChart data={filteredCategoryData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis 
-              dataKey="name" 
-              stroke="#6b7280"
-              tick={{ fontSize: 12 }}
-            />
-            <YAxis stroke="#6b7280" />
-            <Tooltip 
-              contentStyle={{ 
-                backgroundColor: 'rgba(255, 255, 255, 0.95)', 
-                border: '1px solid #e5e7eb',
-                borderRadius: '12px',
-                boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)'
-              }}
-              formatter={(value: number) => `₹${value.toLocaleString()}`}
-            />
-            <Legend />
-            <Bar dataKey="income" fill="#10b981" radius={[8, 8, 0, 0]} />
-            <Bar dataKey="expense" fill="#ef4444" radius={[8, 8, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
-      </motion.div>
-      
-      {/* Expense Distribution Pie Chart */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-        className="bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg p-6"
-      >
-        <div className="flex items-center gap-3 mb-6">
-          <PieChartIcon className="w-6 h-6 text-pink-600" />
-          <h2 className="text-xl font-bold">Expense Distribution</h2>
-        </div>
-        
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <ResponsiveContainer width="100%" height={350}>
-            <PieChart>
-              <Pie
-                data={expensePieData}
-                cx="50%"
-                cy="50%"
-                labelLine={false}
-                label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
-                outerRadius={120}
-                fill="#8884d8"
-                dataKey="value"
-              >
-                {expensePieData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip 
-                contentStyle={{ 
-                  backgroundColor: 'rgba(255, 255, 255, 0.95)', 
-                  border: '1px solid #e5e7eb',
-                  borderRadius: '12px',
-                  boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)'
-                }}
-                formatter={(value: number) => `₹${value.toLocaleString()}`}
-              />
-            </PieChart>
-          </ResponsiveContainer>
-          
-          <div className="space-y-3">
-            <h3 className="font-bold text-gray-700 mb-4">Top Expense Categories</h3>
-            {expensePieData.slice(0, 8).map((entry, index) => {
-              const percentage = (entry.value / expensePieData.reduce((sum, e) => sum + e.value, 0)) * 100;
-              return (
-                <div key={entry.name} className="space-y-2">
-                  <div className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <div 
-                        className="w-4 h-4 rounded"
-                        style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                      />
-                      <span className="text-gray-700">{entry.name}</span>
-                    </div>
-                    <span className="font-bold text-gray-900">₹{entry.value.toLocaleString()}</span>
-                  </div>
-                  <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${percentage}%` }}
-                      transition={{ delay: 0.5 + index * 0.1, duration: 0.5 }}
-                      className="h-full rounded-full"
-                      style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                    />
+          {/* Cash flow */}
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+            <Card className="p-4 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold text-gray-900">Cash flow</h2>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {view === 'daily'
+                      ? `Each day of ${data.month_name}`
+                      : `${data.selected_year}: ${inr(yearIncome)} in · ${inr(yearExpense)} out`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <ChartLegend className="hidden sm:flex" items={flowLegend} hidden={series.hidden} onToggle={series.toggle} />
+                  <div className="flex p-0.5 rounded-lg bg-gray-100 text-xs font-medium">
+                    {(['daily', 'year'] as const).map((v) => (
+                      <button
+                        key={v}
+                        onClick={() => setView(v)}
+                        className={`px-3 py-1.5 rounded-md transition-colors ${view === v ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'}`}
+                      >
+                        {v === 'daily' ? 'Daily' : 'Year'}
+                      </button>
+                    ))}
                   </div>
                 </div>
-              );
-            })}
+              </div>
+              <ChartLegend className="sm:hidden mt-2 -ml-2" items={flowLegend} hidden={series.hidden} onToggle={series.toggle} />
+              <div className="h-56 sm:h-72 mt-4 -mx-1">
+                <ResponsiveContainer width="100%" height="100%">
+                  {view === 'daily' ? (
+                    <LineChart data={flowData} margin={chartMargin}>
+                      <CartesianGrid {...gridProps} />
+                      <XAxis dataKey="label" {...xAxisProps} minTickGap={isMobile ? 28 : 20} />
+                      <YAxis {...yAxisProps} width={48} />
+                      <Tooltip {...tooltipProps} cursor={{ stroke: '#c4b5fd', strokeWidth: 1 }} />
+                      <Line hide={series.isHidden('income')} type="linear" dataKey="income" name="Income" stroke="#10b981" strokeWidth={2} strokeOpacity={0.85} dot={scatterDot('#10b981')} activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
+                      <Line hide={series.isHidden('expense')} type="linear" dataKey="expense" name="Expense" stroke="#ef4444" strokeWidth={2} strokeOpacity={0.85} dot={scatterDot('#ef4444')} activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} />
+                    </LineChart>
+                  ) : (
+                    <BarChart data={flowData} margin={chartMargin} barGap={2} barCategoryGap={isMobile ? '18%' : '28%'}>
+                      <CartesianGrid {...gridProps} />
+                      <XAxis dataKey="label" {...xAxisProps} interval={isMobile ? 1 : 0} />
+                      <YAxis {...yAxisProps} width={48} />
+                      <Tooltip {...tooltipProps} />
+                      <Bar hide={series.isHidden('income')} dataKey="income" name="Income" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                      <Bar hide={series.isHidden('expense')} dataKey="expense" name="Expense" fill="#ef4444" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                    </BarChart>
+                  )}
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </motion.div>
+
+          {/* Spending + income sources */}
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-6">
+            <Card className="lg:col-span-3 p-4 sm:p-6">
+              <h2 className="font-semibold text-gray-900">Spending by category</h2>
+              {spend.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-400">No expenses in {data.month_name}.</p>
+              ) : (
+                <div className="mt-4 flex flex-col sm:flex-row items-center gap-5 sm:gap-6">
+                  <div className="relative w-44 h-44 shrink-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie data={spend} dataKey="value" innerRadius="68%" outerRadius="100%" paddingAngle={2} stroke="none">
+                          {spend.map((_, i) => (
+                            <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip {...tooltipProps} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="text-[11px] text-gray-500">Spent</span>
+                      <span className="text-lg font-bold text-gray-900">{inr(spendTotal)}</span>
+                    </div>
+                  </div>
+                  <ul className="w-full flex-1 min-w-0 space-y-2.5">
+                    {spendShown.map((s, i) => {
+                      const pct = spendTotal ? (s.value / spendTotal) * 100 : 0;
+                      return (
+                        <li key={s.name}>
+                          <div className="flex items-center gap-2 text-sm">
+                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[i % COLORS.length] }} />
+                            <span className="text-gray-700 truncate flex-1">{s.name}</span>
+                            <span className="text-xs text-gray-400 w-9 text-right">{pct.toFixed(0)}%</span>
+                            <span className="font-semibold text-gray-900 w-20 text-right whitespace-nowrap">{inr(s.value)}</span>
+                          </div>
+                          <div className="mt-1 ml-[18px] h-1.5 rounded-full bg-gray-100 overflow-hidden">
+                            <motion.div
+                              initial={{ width: 0 }}
+                              animate={{ width: `${pct}%` }}
+                              transition={{ duration: 0.6, delay: i * 0.04 }}
+                              className="h-full rounded-full"
+                              style={{ background: COLORS[i % COLORS.length] }}
+                            />
+                          </div>
+                        </li>
+                      );
+                    })}
+                    {spend.length > 6 && (
+                      <li>
+                        <button onClick={() => setShowAllSpend((v) => !v)} className="text-xs font-medium text-purple-600 hover:text-purple-700">
+                          {showAllSpend ? 'Show less' : `Show ${spend.length - 6} more`}
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              )}
+            </Card>
+
+            <Card className="lg:col-span-2 p-4 sm:p-6">
+              <div className="flex items-baseline justify-between">
+                <h2 className="font-semibold text-gray-900">Income sources</h2>
+                <span className="text-sm font-semibold text-emerald-600">{inr(sourcesTotal)}</span>
+              </div>
+              {sources.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-400">No income in {data.month_name}.</p>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {sources.map((s) => {
+                    const pct = sourcesTotal ? (s.value / sourcesTotal) * 100 : 0;
+                    return (
+                      <li key={s.name}>
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="text-gray-700 truncate">{s.name}</span>
+                          <span className="font-semibold text-gray-900 whitespace-nowrap">{inr(s.value)}</span>
+                        </div>
+                        <div className="mt-1 h-1.5 rounded-full bg-gray-100 overflow-hidden">
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${pct}%` }}
+                            transition={{ duration: 0.6 }}
+                            className="h-full rounded-full bg-emerald-500"
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Card>
           </div>
-        </div>
-      </motion.div>
-      
-      {/* Interactive Category Table */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.4 }}
-        className="bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg overflow-hidden"
-      >
-        <div className="px-6 py-4 border-b border-gray-200/50 bg-gradient-to-r from-blue-50/50 to-purple-50/50">
-          <h2 className="text-xl font-bold">Category Details</h2>
-          <p className="text-sm text-gray-600 mt-1">
-            Click on categories to filter the bar chart above
-          </p>
-        </div>
-        
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50/50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Category
-                </th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Income
-                </th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Expense
-                </th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Net
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200/50">
-              {categoryData.map((cat, index) => {
-                const isSelected = selectedCategories.has(cat.name);
-                const net = cat.income - cat.expense;
-                
-                return (
-                  <motion.tr
-                    key={cat.name}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: 0.05 * index }}
-                    onClick={() => toggleCategory(cat.name)}
-                    className={`cursor-pointer transition-colors ${
-                      isSelected ? 'bg-blue-50' : 'hover:bg-gray-50/50'
-                    }`}
-                  >
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <div 
-                          className="w-3 h-3 rounded-full"
-                          style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                        />
-                        <span className="font-medium text-gray-900">{cat.name}</span>
+
+          {/* All categories */}
+          {categories.length > 0 && (
+            <Card className="overflow-hidden">
+              <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-3">
+                <h2 className="font-semibold text-gray-900">All categories</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Income, expense and net for {data.month_name}</p>
+              </div>
+
+              {/* Phone & tablet: tiles */}
+              <div className="lg:hidden grid grid-cols-2 sm:grid-cols-3 gap-2.5 px-3 sm:px-6 pb-4 sm:pb-6">
+                {categories.map((c) => {
+                  const kind = c.income > 0 && c.expense > 0 ? 'both' : c.income > 0 ? 'in' : 'out';
+                  return (
+                    <div key={c.name} className="rounded-xl border border-gray-100 bg-gray-50/60 p-3 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: colorOf(c.name) }} />
+                        <span className="text-sm font-medium text-gray-800 truncate">{c.name}</span>
                       </div>
-                    </td>
-                    <td className="px-6 py-4 text-right font-medium text-green-600">
-                      ₹{cat.income.toLocaleString()}
-                    </td>
-                    <td className="px-6 py-4 text-right font-medium text-red-600">
-                      ₹{cat.expense.toLocaleString()}
-                    </td>
-                    <td className={`px-6 py-4 text-right font-bold ${
-                      net >= 0 ? 'text-green-600' : 'text-red-600'
-                    }`}>
-                      {net >= 0 ? '+' : ''}₹{net.toLocaleString()}
-                    </td>
-                  </motion.tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </motion.div>
+                      <p className={`mt-1.5 text-base font-bold ${c.net >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                        {c.net >= 0 ? '+' : '-'}
+                        {inr(Math.abs(c.net))}
+                      </p>
+                      <p className="text-[11px] text-gray-500 truncate">
+                        {kind === 'both' ? (
+                          <>
+                            In {inr(c.income)} · Out {inr(c.expense)}
+                          </>
+                        ) : kind === 'in' ? (
+                          'Income'
+                        ) : (
+                          'Expense'
+                        )}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Tablet / desktop */}
+              <table className="hidden lg:table w-full text-sm">
+                <thead>
+                  <tr className="text-xs font-medium text-gray-500 uppercase tracking-wide bg-gray-50/70 border-y border-gray-100">
+                    <th className="px-6 py-2.5 text-left">Category</th>
+                    <th className="px-4 py-2.5 text-right">Income</th>
+                    <th className="px-4 py-2.5 text-right">Expense</th>
+                    <th className="px-6 py-2.5 text-right">Net</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {categories.map((c) => (
+                    <tr key={c.name} className="hover:bg-gray-50/60">
+                      <td className="px-6 py-3">
+                        <span className="inline-flex items-center gap-2.5 font-medium text-gray-900">
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ background: colorOf(c.name) }} />
+                          {c.name}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap text-gray-700">{c.income ? inr(c.income) : <span className="text-gray-300">—</span>}</td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap text-gray-700">{c.expense ? inr(c.expense) : <span className="text-gray-300">—</span>}</td>
+                      <td className={`px-6 py-3 text-right whitespace-nowrap font-semibold ${c.net >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                        {c.net >= 0 ? '+' : '-'}
+                        {inr(Math.abs(c.net))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )}
+        </>
+      )}
     </div>
   );
 }

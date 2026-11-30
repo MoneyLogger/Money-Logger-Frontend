@@ -1,13 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useData, Note, NoteCategory } from '../context/DataContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus, Search, X, StickyNote } from 'lucide-react';
 import { NoteCard } from '../components/NoteCard';
 import { NoteModal } from '../components/NoteModal';
+import { NoteView } from '../components/NoteView';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 
 type FilterType = 'all' | NoteCategory;
+
+/** Glass panel used by the template's .toolbar / .board-shell / hero cards. */
+const glass =
+  'rounded-3xl sm:rounded-[28px] border border-white/40 bg-white/[0.78] backdrop-blur-[18px] shadow-[0_20px_45px_rgba(15,23,42,0.08)]';
+
+const filters: { value: FilterType; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'important', label: 'Important' },
+  { value: 'goals', label: 'Goals' },
+  { value: 'reminder', label: 'Reminder' },
+  { value: 'ideas', label: 'Ideas' },
+  { value: 'archived', label: 'Archived' },
+];
+
+const gridCls = 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-6';
+
+function SectionHead({ title, copy }: { title: string; copy: string }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-3.5">
+      <h2 className="inline-flex items-center gap-2.5 text-slate-600 text-[0.85rem] sm:text-[0.92rem] font-extrabold uppercase tracking-[0.03em]">
+        <span className="w-2 h-2 rounded-full bg-purple-400" />
+        {title}
+      </h2>
+      <p className="hidden sm:block text-slate-500 text-[0.92rem]">{copy}</p>
+    </div>
+  );
+}
 
 export function Notes() {
   const { notes, refreshNotes } = useData();
@@ -19,25 +46,30 @@ export function Notes() {
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingNote, setEditingNote] = useState<Note | undefined>(undefined);
+  const [viewingId, setViewingId] = useState<string | null>(null);
 
-  const filters: { value: FilterType; label: string }[] = [
-    { value: 'all', label: 'All' },
-    { value: 'important', label: 'Important' },
-    { value: 'goals', label: 'Goals' },
-    { value: 'reminder', label: 'Reminder' },
-    { value: 'ideas', label: 'Ideas' },
-    { value: 'archived', label: 'Archived' },
-  ];
+  const stats = useMemo(() => {
+    const count = (c: NoteCategory) => notes.filter((n) => n.category === c).length;
+    return {
+      total: notes.length,
+      pinned: notes.filter((n) => n.isPinned).length,
+      archived: count('archived'),
+      important: count('important'),
+      goals: count('goals'),
+      reminder: count('reminder'),
+      ideas: count('ideas'),
+    };
+  }, [notes]);
 
-  const filteredNotes = notes.filter(note => {
-    const matchesSearch = note.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      note.content.toLowerCase().includes(searchQuery.toLowerCase());
+  const query = searchQuery.trim().toLowerCase();
+  const filteredNotes = notes.filter((note) => {
+    const matchesSearch = note.title.toLowerCase().includes(query) || note.content.toLowerCase().includes(query);
     const matchesFilter = activeFilter === 'all' || note.category === activeFilter;
     return matchesSearch && matchesFilter;
   });
 
-  const pinnedNotes = filteredNotes.filter(n => n.isPinned);
-  const unpinnedNotes = filteredNotes.filter(n => !n.isPinned);
+  const pinnedNotes = filteredNotes.filter((n) => n.isPinned);
+  const unpinnedNotes = filteredNotes.filter((n) => !n.isPinned);
 
   const handleEditNote = (note: Note) => {
     setEditingNote(note);
@@ -49,134 +81,161 @@ export function Notes() {
     setEditingNote(undefined);
   };
 
+  const primaryStats = [
+    { label: 'Total notes', value: stats.total, cls: 'from-blue-600 to-purple-600' },
+    { label: 'Pinned', value: stats.pinned, cls: 'from-purple-600 to-pink-600' },
+    { label: 'Archived', value: stats.archived, cls: 'from-slate-600 to-slate-800' },
+  ];
+  const categoryStats = [
+    { label: 'Important', value: stats.important, dot: 'bg-red-400' },
+    { label: 'Goals', value: stats.goals, dot: 'bg-green-400' },
+    { label: 'Reminder', value: stats.reminder, dot: 'bg-yellow-400' },
+    { label: 'Ideas', value: stats.ideas, dot: 'bg-blue-400' },
+  ];
+
   return (
-    <div className="min-h-screen pb-20">
-      {/* Header Section */}
-      <div className="mb-8">
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-        >
-          <h1 className="text-5xl font-bold mb-2 bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent" style={{ fontFamily: 'Outfit, sans-serif' }}>
+    <div className="min-w-0">
+      {/* Hero + stats */}
+      <motion.section
+        initial={{ opacity: 0, y: -16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45 }}
+        className="grid lg:grid-cols-[1.25fr_1fr] gap-4 sm:gap-6 mb-4 sm:mb-6"
+      >
+        <div className={`${glass} p-5 sm:p-7 flex flex-col justify-center`}>
+          <span className="self-start inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-purple-100/80 text-purple-700 text-[0.78rem] font-bold">
+            <StickyNote className="w-4 h-4" />
+            Sticky board
+          </span>
+          <h1
+            className="mt-3 text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent"
+            style={{ fontFamily: 'Outfit, sans-serif' }}
+          >
             My Notes
           </h1>
-          <p className="text-gray-600 text-lg" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-            Your reminders, ideas & financial goals
+          <p className="mt-2 text-slate-600 text-sm sm:text-base leading-relaxed">
+            Your reminders, ideas &amp; financial goals, pinned to one board.
           </p>
-        </motion.div>
+        </div>
 
-        {/* Search and Filters */}
-        <div className="mt-6 space-y-4">
-          {/* Search Bar */}
-          <div className="relative">
-            <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-            <Input
-              type="text"
-              placeholder="Search notes..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-12 pr-10 h-12 bg-white/70 border-purple-200 text-gray-900 placeholder:text-gray-400 backdrop-blur-sm shadow-sm focus:border-purple-400 focus:ring-purple-400"
-              style={{ fontFamily: 'DM Sans, sans-serif' }}
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-700 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            )}
+        <div className={`${glass} p-4 sm:p-6`}>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            {primaryStats.map((s) => (
+              <div key={s.label} className="rounded-2xl bg-white/80 border border-slate-200/80 px-3 py-3 sm:px-4 sm:py-4 min-w-0">
+                <div className={`text-2xl sm:text-3xl font-extrabold bg-gradient-to-r ${s.cls} bg-clip-text text-transparent`}>{s.value}</div>
+                <div className="mt-0.5 text-[0.7rem] sm:text-[0.78rem] font-bold uppercase tracking-[0.03em] text-slate-500 truncate">{s.label}</div>
+              </div>
+            ))}
           </div>
-
-          {/* Filter Chips */}
-          <div className="flex gap-2 flex-wrap">
-            {filters.map(filter => (
-              <motion.button
-                key={filter.value}
-                onClick={() => setActiveFilter(filter.value)}
-                className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
-                  activeFilter === filter.value
-                    ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-lg shadow-purple-500/30'
-                    : 'bg-white/70 text-gray-600 hover:bg-white border border-purple-200'
-                }`}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                style={{ fontFamily: 'DM Sans, sans-serif' }}
-              >
-                {filter.label}
-              </motion.button>
+          <div className="mt-2 sm:mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+            {categoryStats.map((s) => (
+              <div key={s.label} className="flex items-center justify-between gap-2 rounded-xl bg-white/60 border border-slate-200/70 px-3 py-2 min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-[0.78rem] font-semibold text-slate-600 truncate">
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${s.dot}`} />
+                  {s.label}
+                </span>
+                <span className="text-sm font-extrabold text-slate-800">{s.value}</span>
+              </div>
             ))}
           </div>
         </div>
-      </div>
+      </motion.section>
 
-      {/* Notes Wall */}
-      <div className="relative">
-        {/* Soft Background Glow */}
-        <div className="absolute inset-0 -mx-4 sm:-mx-6 lg:-mx-8 -mt-4 rounded-3xl bg-gradient-to-br from-blue-100 via-purple-100 to-pink-100 opacity-60 blur-3xl" />
+      {/* Toolbar: search + category tabs */}
+      <section className={`${glass} p-4 sm:p-5 mb-4 sm:mb-6 overflow-hidden`}>
+        <label className="flex items-center gap-2.5 min-h-[50px] sm:min-h-[54px] px-4 rounded-[18px] bg-white/[0.84] border border-slate-200/90 focus-within:border-purple-400 focus-within:ring-4 focus-within:ring-purple-500/10" aria-label="Search notes">
+          <Search className="w-[18px] h-[18px] text-slate-500 shrink-0" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search notes, ideas, reminders..."
+            className="w-full min-w-0 bg-transparent border-0 outline-none text-slate-900 placeholder:text-slate-400 [&::-webkit-search-cancel-button]:hidden"
+          />
+          {searchQuery && (
+            <button type="button" onClick={() => setSearchQuery('')} className="text-slate-400 hover:text-slate-700 transition-colors" aria-label="Clear search">
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </label>
 
-        <div className="relative p-8 rounded-3xl border border-white/40 bg-gradient-to-br from-white/90 via-blue-50/50 to-purple-50/50 backdrop-blur-xl shadow-2xl overflow-hidden">
-          {/* Subtle Pattern Overlay */}
-          <div className="absolute inset-0 opacity-5" style={{
-            backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%234f46e5' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`
-          }} />
+        <div className="flex gap-2.5 mt-4 overflow-x-auto sm:flex-wrap -mx-4 px-4 sm:mx-0 sm:px-0 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {filters.map((filter) => (
+            <button
+              key={filter.value}
+              type="button"
+              onClick={() => setActiveFilter(filter.value)}
+              aria-pressed={activeFilter === filter.value}
+              className={`shrink-0 whitespace-nowrap px-4 py-2.5 rounded-full text-[0.88rem] font-semibold border transition-all duration-200 ${
+                activeFilter === filter.value
+                  ? 'text-white border-transparent bg-gradient-to-br from-blue-500 to-purple-600 shadow-[0_10px_21px_rgba(99,102,241,0.24)]'
+                  : 'text-slate-600 border-violet-200 bg-white/60 hover:bg-white'
+              }`}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
+      </section>
 
+      {/* Board */}
+      <section
+        className="relative overflow-hidden rounded-3xl sm:rounded-[28px] border border-white/40 backdrop-blur-[18px] shadow-[0_20px_45px_rgba(15,23,42,0.08)] p-3.5 pt-5 sm:p-[30px]"
+        style={{
+          background:
+            'linear-gradient(rgba(129,140,248,.09) 1.4px, transparent 1.4px), linear-gradient(90deg, rgba(129,140,248,.09) 1.4px, transparent 1.4px), rgba(255,255,255,.45)',
+          backgroundSize: '30px 30px',
+        }}
+      >
+        {/* Dot overlay (template .board-shell::after) */}
+        <div
+          aria-hidden
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle, rgba(147,197,253,.16) 1px, transparent 1.5px), radial-gradient(circle, rgba(216,180,254,.16) 1px, transparent 1.5px)',
+            backgroundSize: '30px 30px, 30px 30px',
+            backgroundPosition: '15px 15px, 0 0',
+          }}
+        />
+
+        <div className="relative z-[1]">
           {filteredNotes.length === 0 ? (
             <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
+              initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="text-center py-20"
+              className="px-5 py-14 sm:py-[68px] text-center rounded-3xl bg-white/[0.64] border border-dashed border-slate-400/50 text-slate-500 font-bold"
             >
-              <div className="w-24 h-24 mx-auto mb-4 rounded-full bg-gradient-to-br from-blue-100 to-purple-100 flex items-center justify-center">
-                <Search className="w-12 h-12 text-purple-400" />
-              </div>
-              <h3 className="text-xl font-semibold text-gray-700 mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
-                {searchQuery ? 'No notes found' : 'No notes yet'}
-              </h3>
-              <p className="text-gray-600" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-                {searchQuery ? 'Try a different search term' : 'Click the + button to create your first note'}
-              </p>
+              {query || activeFilter !== 'all'
+                ? 'No notes match this search or filter.'
+                : 'No notes found yet. Start with one idea, one reminder, or one goal.'}
             </motion.div>
           ) : (
-            <div className="space-y-8">
-              {/* Pinned Notes */}
+            <>
               {pinnedNotes.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-600 mb-4 flex items-center gap-2" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-                    <span className="w-2 h-2 bg-purple-500 rounded-full animate-pulse" />
-                    PINNED
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                <div className={unpinnedNotes.length > 0 ? 'mb-7' : ''}>
+                  <SectionHead title="Pinned Notes" copy="The notes you wanted to keep front and center." />
+                  <div className={gridCls}>
                     <AnimatePresence>
                       {pinnedNotes.map((note, index) => (
-                        <NoteCard
-                          key={note.id}
-                          note={note}
-                          onEdit={handleEditNote}
-                          index={index}
-                        />
+                        <NoteCard key={note.id} note={note} onEdit={handleEditNote} onOpen={(n) => setViewingId(n.id)} index={index} />
                       ))}
                     </AnimatePresence>
                   </div>
                 </div>
               )}
 
-              {/* Other Notes */}
               {unpinnedNotes.length > 0 && (
                 <div>
-                  {pinnedNotes.length > 0 && (
-                    <h3 className="text-sm font-semibold text-gray-600 mb-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-                      ALL NOTES
-                    </h3>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                  <SectionHead title="All Notes" copy="Everything else on your sticky wall." />
+                  <div className={gridCls}>
                     <AnimatePresence>
                       {unpinnedNotes.map((note, index) => (
                         <NoteCard
                           key={note.id}
                           note={note}
                           onEdit={handleEditNote}
+                          onOpen={(n) => setViewingId(n.id)}
                           index={index + pinnedNotes.length}
                         />
                       ))}
@@ -184,32 +243,39 @@ export function Notes() {
                   </div>
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
-      </div>
+      </section>
 
       {/* Floating Add Button */}
       <motion.div
         initial={{ scale: 0, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ delay: 0.3, type: 'spring', stiffness: 260, damping: 20 }}
-        className="fixed bottom-24 md:bottom-8 right-6 z-50"
+        className="fixed right-4 md:right-6 z-40 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-8"
       >
         <Button
           onClick={() => setIsModalOpen(true)}
-          className="w-16 h-16 rounded-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white shadow-2xl shadow-purple-500/50 hover:shadow-purple-500/70 transition-all"
+          aria-label="Create note"
+          className="w-14 h-14 md:w-16 md:h-16 rounded-full bg-gradient-to-br from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white shadow-[0_20px_34px_rgba(124,58,237,0.32)] transition-all"
         >
-          <Plus className="w-8 h-8" />
+          <Plus className="w-7 h-7 md:w-8 md:h-8" />
         </Button>
       </motion.div>
 
-      {/* Note Modal */}
-      <NoteModal
-        isOpen={isModalOpen}
-        onClose={handleCloseModal}
-        editingNote={editingNote}
+      {/* Full note view */}
+      <NoteView
+        noteId={viewingId}
+        onClose={() => setViewingId(null)}
+        onEdit={(n) => {
+          setViewingId(null);
+          handleEditNote(n);
+        }}
       />
+
+      {/* Note Modal */}
+      <NoteModal isOpen={isModalOpen} onClose={handleCloseModal} editingNote={editingNote} />
     </div>
   );
 }

@@ -21,7 +21,7 @@ from the running backend. Long arrays are shortened with `"…"` and JWTs with
 10. [Savings](#10-savings)
 11. [Notes](#11-notes)
 12. [Export](#12-export)
-13. [Admin: trash](#13-admin-trash)
+13. [Admin: trash, overview and users](#13-admin-trash-overview-and-users)
 14. [Endpoints to avoid](#14-endpoints-to-avoid)
 
 ---
@@ -1088,7 +1088,7 @@ URL.revokeObjectURL(url);
 
 ---
 
-## 13. Admin: trash
+## 13. Admin: trash, overview and users
 
 These endpoints are for superusers only. Other users get **403** `{"error": "Access denied. Superuser only."}`.
 
@@ -1098,6 +1098,77 @@ These endpoints are for superusers only. Other users get **403** `{"error": "Acc
 | POST | `/api/trash/restore/` | `{"model_type": "transaction", "item_id": 3}` | `{"success": true, "message": "Item restored."}` |
 
 `model_type` is one of: `transaction`, `budget`, `note`, `saving_goal`, `saving_transaction`.
+
+### Who is an admin
+
+Every user object returned by login, OTP verification, Google sign-in and
+`GET /accounts/api/profile/` includes `"is_admin": true|false` (superuser).
+Show the admin panel only when it is `true`; the endpoints below enforce it anyway.
+
+### Overview
+
+`GET /api/admin/overview/`
+
+```json
+{
+  "kpis": {
+    "total_users":   {"value": 128, "change": 12.5},
+    "active_users":  {"value": 74,  "change": 8.2},
+    "transactions":  {"value": 9310, "change": 18.9},
+    "money_tracked": {"value": 2145000.0, "change": -4.2}
+  },
+  "series": [{"month": "Jun", "year": 2026, "signups": 9, "active": 51, "transactions": 1204, "money": 310000.0}],
+  "health": {"healthy": 60, "caution": 41, "at_risk": 17, "none": 10},
+  "newest_users": [ /* 5 user rows, same shape as below */ ],
+  "recent_activity": [{"kind": "expense", "user": "priya", "text": "logged an expense · Food", "amount": 240.0, "at": "2026-11-29T09:40:00Z"}],
+  "attention": {"at_risk_users": 17, "suspended_users": 2, "trash_items": 6}
+}
+```
+
+- `change` is the % change vs the previous 30 days (users: total now vs 30 days ago;
+  others: last 30 days vs the 30 before).
+- `series` covers the last 6 months, oldest first. `active` = users with a transaction that month.
+- `kind` is one of `income`, `expense`, `transfer`, `saving`, `withdraw`, `signup`.
+- Health uses the dashboard rule: **healthy** balance ≥ 0 and savings rate > 20%,
+  **caution** balance ≥ 0, **at_risk** balance < 0, **none** no income or expense yet.
+
+### Users
+
+`GET /api/admin/users/?search=&filter=&sort=&page=&page_size=`
+
+| Param | Values | Default |
+|---|---|---|
+| `search` | matches username, email, first/last name | — |
+| `filter` | `all`, `active`, `at_risk`, `suspended`, `admins` | `all` |
+| `sort` | `joined` (newest), `name`, `balance` (highest), `savings_rate` (lowest), `last_active` | `joined` |
+| `page_size` | 1–50 | 20 |
+
+```json
+{
+  "results": [{
+    "id": 7, "username": "priya", "name": "Priya Sharma", "email": "priya@example.com",
+    "is_active": true, "is_admin": false, "is_email_verified": true,
+    "balance": 52000.0, "savings": 25000.0, "income": 90000.0, "expense": 38000.0,
+    "savings_rate": 57.8, "health": "healthy", "transactions": 312,
+    "date_joined": "2026-11-20T10:00:00+00:00", "last_active": "2026-11-29T08:00:00+00:00"
+  }],
+  "page": 1, "page_size": 20, "total_pages": 1, "total_count": 1,
+  "has_next": false, "has_previous": false,
+  "counts": {"all": 128, "active": 126, "at_risk": 17, "suspended": 2, "admins": 1}
+}
+```
+
+`counts` are for the current search across every filter (for tab badges).
+Unknown `filter`/`sort` returns **400**.
+
+### Suspend / reactivate
+
+`POST /api/admin/users/<id>/status/` with `{"is_active": false}` (or `true`)
+
+→ `{"success": true, "is_active": false, "message": "priya suspended."}`
+
+A suspended user's tokens stop working at once and they cannot log in.
+**400** for your own account, for other superusers, or when `is_active` isn't a boolean; **404** for an unknown id.
 
 ---
 

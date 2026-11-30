@@ -1,75 +1,54 @@
-import { useState } from 'react';
+import { CSSProperties, useState } from 'react';
 import { motion } from 'motion/react';
 import { Note, useData } from '../context/DataContext';
 import { Pencil, Trash2, Archive, Star, Pin, Calendar } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog';
 import { toast } from 'sonner';
 import { errorMessage } from '../lib/api';
+import { paper } from './NoteModal';
 
 interface NoteCardProps {
   note: Note;
   onEdit: (note: Note) => void;
+  /** Opens the full note view. */
+  onOpen: (note: Note) => void;
   index: number;
 }
 
-const colorStyles = {
-  yellow: {
-    bg: 'bg-gradient-to-br from-yellow-200 via-yellow-300 to-yellow-200',
-    border: 'border-yellow-400/30',
-    text: 'text-gray-800',
-    shadow: 'shadow-yellow-500/30',
-    pin: 'from-yellow-600 to-yellow-700',
-  },
-  pink: {
-    bg: 'bg-gradient-to-br from-pink-200 via-pink-300 to-pink-200',
-    border: 'border-pink-400/30',
-    text: 'text-gray-800',
-    shadow: 'shadow-pink-500/30',
-    pin: 'from-pink-600 to-pink-700',
-  },
-  blue: {
-    bg: 'bg-gradient-to-br from-blue-200 via-blue-300 to-blue-200',
-    border: 'border-blue-400/30',
-    text: 'text-gray-800',
-    shadow: 'shadow-blue-500/30',
-    pin: 'from-blue-600 to-blue-700',
-  },
-  green: {
-    bg: 'bg-gradient-to-br from-green-200 via-green-300 to-green-200',
-    border: 'border-green-400/30',
-    text: 'text-gray-800',
-    shadow: 'shadow-green-500/30',
-    pin: 'from-green-600 to-green-700',
-  },
-  purple: {
-    bg: 'bg-gradient-to-br from-purple-200 via-purple-300 to-purple-200',
-    border: 'border-purple-400/30',
-    text: 'text-gray-800',
-    shadow: 'shadow-purple-500/30',
-    pin: 'from-purple-600 to-purple-700',
-  },
-  red: {
-    bg: 'bg-gradient-to-br from-red-200 via-red-300 to-red-200',
-    border: 'border-red-400/30',
-    text: 'text-gray-800',
-    shadow: 'shadow-red-500/30',
-    pin: 'from-red-600 to-red-700',
-  },
-};
-
+/** Priority badges from the Django sticky note (.priority-high / -med / -low). */
 const priorityBadges = {
-  low: { label: 'Low', color: 'bg-green-500/80' },
-  medium: { label: 'Med', color: 'bg-yellow-500/80' },
-  high: { label: 'High', color: 'bg-red-500/80' },
+  high: { label: 'High', cls: 'bg-[#ff4f59] text-white' },
+  medium: { label: 'Medium', cls: 'bg-[#eab308] text-[#422006]' },
+  low: { label: 'Low', cls: 'bg-[#22c55e] text-white' },
 };
 
-export function NoteCard({ note, onEdit, index }: NoteCardProps) {
+const categoryLabels: Record<Note['category'], string> = {
+  important: 'Important',
+  goals: 'Goals',
+  reminder: 'Reminder',
+  ideas: 'Ideas',
+  archived: 'Archived',
+};
+
+/** Same tilt cycle as the template: {% cycle '-1.1deg' '1.2deg' '-.8deg' '.9deg' %}. */
+const tilts = [-1.1, 1.2, -0.8, 0.9];
+
+const kalam: CSSProperties = { fontFamily: "'Kalam', cursive" };
+
+const chipCls =
+  'inline-flex items-center justify-center gap-1 min-h-[22px] sm:min-h-[24px] px-2 sm:px-2.5 rounded-full text-[0.66rem] sm:text-[0.72rem] font-extrabold';
+const softChipCls = `${chipCls} text-zinc-700 bg-white/50 border border-white/40`;
+
+const actionCls =
+  'w-[34px] h-[34px] grid place-items-center rounded-full text-white shadow-[0_8px_14px_rgba(15,23,42,0.18)] transition-transform hover:scale-110';
+
+export function NoteCard({ note, onEdit, onOpen, index }: NoteCardProps) {
   const { deleteNote, toggleNotePin, toggleNoteArchive } = useData();
-  const [showActions, setShowActions] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const style = colorStyles[note.color] ?? colorStyles.blue;
+  const c = paper[note.color] ?? paper.yellow;
   const priorityBadge = priorityBadges[note.priority] ?? priorityBadges.medium;
   const isArchived = note.category === 'archived';
+  const tilt = tilts[index % tilts.length];
 
   const handleDelete = async () => {
     setShowDeleteDialog(false);
@@ -101,153 +80,162 @@ export function NoteCard({ note, onEdit, index }: NoteCardProps) {
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
+    if (Number.isNaN(date.getTime())) return '';
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
+  const noteDate = formatDate(note.reminderDate || note.createdAt);
+
   return (
     <>
-      <motion.div
-        initial={{ opacity: 0, scale: 0.8, y: 20 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.8, rotate: -10 }}
+      <motion.article
+        initial={{ opacity: 0, scale: 0.9, y: 20, rotate: tilt }}
+        animate={{ opacity: 1, scale: 1, y: 0, rotate: tilt }}
+        exit={{ opacity: 0, scale: 0.85, rotate: -8 }}
         transition={{
-          delay: index * 0.05,
+          delay: Math.min(index, 12) * 0.04,
           type: 'spring',
           stiffness: 260,
-          damping: 20,
+          damping: 22,
         }}
-        whileHover={{
-          scale: 1.05,
-          rotate: 0,
-          zIndex: 10,
-          transition: { duration: 0.2 }
-        }}
-        onHoverStart={() => setShowActions(true)}
-        onHoverEnd={() => setShowActions(false)}
-        className="relative group cursor-pointer"
-        style={{ rotate: `${note.rotation}deg` }}
+        whileHover={{ rotate: 0, y: -4, zIndex: 10, transition: { duration: 0.18 } }}
+        onClick={() => onOpen(note)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(note))}
+        aria-label={`Open note ${note.title}`}
+        className="group relative cursor-pointer flex flex-col overflow-hidden h-[200px] sm:h-[250px] lg:h-[270px] rounded-lg border pt-[22px] px-4 pb-4 sm:pt-[30px] sm:px-6 sm:pb-5 md:pr-[54px] shadow-[0_14px_26px_var(--note-shadow),0_10px_24px_rgba(15,23,42,0.08)] hover:shadow-[0_22px_34px_rgba(15,23,42,0.16)] transition-shadow outline-none focus-visible:ring-4 focus-visible:ring-purple-400/50"
+        style={
+          {
+            '--note-shadow': `color-mix(in srgb, ${c.edge} 18%, transparent)`,
+            borderColor: `color-mix(in srgb, ${c.edge} 72%, white 28%)`,
+            background: `radial-gradient(circle at top right, rgba(255,255,255,.34), transparent 46%), linear-gradient(135deg, color-mix(in srgb, ${c.paper} 94%, white 6%), color-mix(in srgb, ${c.paper} 84%, white 16%))`,
+          } as CSSProperties
+        }
       >
-        {/* Push Pin */}
-        <motion.div
-          className="absolute -top-3 left-1/2 transform -translate-x-1/2 z-10"
-          animate={{ rotate: showActions ? 15 : 0 }}
-          transition={{ duration: 0.2 }}
-        >
-          <div className={`w-6 h-6 rounded-full bg-gradient-to-br ${style.pin} shadow-lg flex items-center justify-center`}>
-            <div className="w-2 h-2 rounded-full bg-white/30" />
-          </div>
-          <div className={`w-1 h-3 mx-auto bg-gradient-to-b ${style.pin} opacity-60`} />
-        </motion.div>
-
-        {/* Sticky Note */}
-        <div
-          className={`${style.bg} ${style.border} border-2 rounded-sm p-6 pt-8 min-h-[200px] shadow-xl ${style.shadow} transition-shadow relative overflow-hidden`}
-        >
-          {/* Subtle Paper Texture */}
-          <div className="absolute inset-0 opacity-10" style={{
-            backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Cpath d='M0 0h1v1H0zm2 2h1v1H2z' fill='%23000000' fill-opacity='0.1'/%3E%3C/svg%3E")`
-          }} />
-
-          {/* Content */}
-          <div className="relative z-10">
-            {/* Badges Row */}
-            <div className="flex items-center gap-2 mb-3 flex-wrap">
-              <span className={`${priorityBadge.color} text-white text-xs px-2 py-0.5 rounded-full font-medium`}>
-                {priorityBadge.label}
-              </span>
-              {note.isPinned && (
-                <div className="w-4 h-4 text-gray-700">
-                  <Pin className="w-4 h-4 fill-current" />
-                </div>
-              )}
-              {note.reminderDate && (
-                <div className="flex items-center gap-1 text-xs text-gray-700 bg-white/40 px-2 py-0.5 rounded-full">
-                  <Calendar className="w-3 h-3" />
-                  <span>{formatDate(note.reminderDate)}</span>
-                </div>
-              )}
-            </div>
-
-            {/* Title */}
-            <h3
-              className={`${style.text} font-bold text-lg mb-2 line-clamp-2`}
-              style={{ fontFamily: 'Caveat, cursive', fontSize: '1.5rem', lineHeight: '1.3' }}
-            >
-              {note.title}
-            </h3>
-
-            {/* Content Preview */}
-            <p
-              className={`${style.text} text-sm line-clamp-4 opacity-80`}
-              style={{ fontFamily: 'Caveat, cursive', fontSize: '1.1rem', lineHeight: '1.4' }}
-            >
-              {note.content}
-            </p>
-
-            {/* Created Date */}
-            <div className="mt-4 text-xs text-gray-600 opacity-60" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-              {formatDate(note.createdAt)}
-            </div>
-          </div>
-
-          {/* Action Buttons */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: showActions ? 1 : 0, y: showActions ? 0 : 10 }}
-            transition={{ duration: 0.2 }}
-            className="absolute bottom-4 right-4 flex gap-2"
+        {/* Round push pin (pinned notes only, like the template) */}
+        {note.isPinned && (
+          <span
+            aria-hidden
+            className="absolute top-1.5 left-1/2 -translate-x-1/2 w-5 h-5 sm:w-6 sm:h-6 rounded-full"
+            style={{ background: c.pin, boxShadow: `0 3px 0 ${c.pinShadow}, 0 8px 16px rgba(15,23,42,.18)` }}
           >
-            <button
-              onClick={() => onEdit(note)}
-              className="w-8 h-8 rounded-full bg-gray-800/90 hover:bg-gray-900 flex items-center justify-center shadow-lg transition-all hover:scale-110"
-              title="Edit"
-            >
-              <Pencil className="w-4 h-4 text-white" />
-            </button>
-            <button
-              onClick={handleTogglePinned}
-              className={`w-8 h-8 rounded-full ${note.isPinned ? 'bg-purple-600 text-white' : 'bg-gray-800/90 text-white'} hover:bg-purple-600 hover:text-white flex items-center justify-center shadow-lg transition-all hover:scale-110`}
-              title={note.isPinned ? 'Unpin' : 'Pin'}
-            >
-              <Star className={`w-4 h-4 ${note.isPinned ? 'fill-current' : ''}`} />
-            </button>
-            <button
-              onClick={handleArchive}
-              className="w-8 h-8 rounded-full bg-gray-800/90 hover:bg-gray-900 flex items-center justify-center shadow-lg transition-all hover:scale-110"
-              title={isArchived ? 'Unarchive' : 'Archive'}
-            >
-              <Archive className="w-4 h-4 text-white" />
-            </button>
-            <button
-              onClick={() => setShowDeleteDialog(true)}
-              className="w-8 h-8 rounded-full bg-gray-800/90 hover:bg-red-500 flex items-center justify-center shadow-lg transition-all hover:scale-110 group/delete"
-              title="Delete"
-            >
-              <Trash2 className="w-4 h-4 text-white" />
-            </button>
-          </motion.div>
+            <span className="absolute left-[6px] top-[5px] sm:left-2 sm:top-1.5 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white/30" />
+          </span>
+        )}
+
+        {/* Top row: priority, pin icon, date chip, state chips */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-h-[22px] sm:min-h-[24px] mb-2 sm:mb-3 shrink-0 max-h-[50px] overflow-hidden">
+          <span className={`${chipCls} ${priorityBadge.cls}`}>{priorityBadge.label}</span>
+          {note.isPinned && <Pin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-700 fill-current" aria-label="Pinned" />}
+          {note.isPinned && noteDate && (
+            <span className={`${softChipCls} hidden sm:inline-flex`}>
+              <Calendar className="w-3 h-3" />
+              {noteDate}
+            </span>
+          )}
+          {isArchived && (
+            <span className={`${softChipCls} !text-purple-800`}>
+              <Archive className="w-3 h-3" />
+              Archived
+            </span>
+          )}
         </div>
-      </motion.div>
+
+        {/* Category */}
+        <div className="shrink-0 mb-1 sm:mb-2 text-slate-600 text-[0.66rem] sm:text-[0.76rem] font-extrabold uppercase tracking-[0.04em] truncate">
+          {categoryLabels[note.category] ?? note.category}
+        </div>
+
+        {/* Title */}
+        <h3 className="shrink-0 mb-1.5 sm:mb-2.5 text-slate-900 font-bold text-[1.05rem] sm:text-[1.35rem] leading-[1.2] line-clamp-2 break-words" style={kalam}>
+          {note.title}
+        </h3>
+
+        {/* Content (clamped to the remaining space) */}
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <p
+            className="text-slate-700 text-[0.85rem] sm:text-[0.98rem] leading-[1.55] sm:leading-[1.65] whitespace-pre-line break-words line-clamp-2 sm:line-clamp-3"
+            style={kalam}
+          >
+            {note.content || 'No extra details yet.'}
+          </p>
+        </div>
+
+        {/* Date */}
+        <p className="shrink-0 mt-2 sm:mt-3 text-slate-500 text-[0.74rem] sm:text-[0.82rem] font-bold">{noteDate}</p>
+
+        {/* Desktop hover actions (vertical strip on the right, like the template) */}
+        <div
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 hidden md:flex flex-col items-center gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(note);
+            }}
+            className={`${actionCls} bg-[rgba(38,49,61,0.96)]`}
+            title="Edit"
+            aria-label="Edit note"
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleTogglePinned();
+            }}
+            className={`${actionCls} bg-[#8a22f5]`}
+            title={note.isPinned ? 'Unpin' : 'Pin'}
+            aria-label={note.isPinned ? 'Unpin note' : 'Pin note'}
+          >
+            <Star className={`w-4 h-4 ${note.isPinned ? 'fill-current' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleArchive();
+            }}
+            className={`${actionCls} ${isArchived ? 'bg-[#8a22f5]' : 'bg-[rgba(38,49,61,0.96)]'}`}
+            title={isArchived ? 'Unarchive' : 'Archive'}
+            aria-label={isArchived ? 'Unarchive note' : 'Archive note'}
+          >
+            <Archive className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowDeleteDialog(true);
+            }}
+            className={`${actionCls} bg-[rgba(38,49,61,0.96)] hover:bg-red-500`}
+            title="Delete"
+            aria-label="Delete note"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </motion.article>
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent className="bg-white border-purple-200">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-gray-900" style={{ fontFamily: 'Outfit, sans-serif' }}>
-              Delete this note?
+              Delete Note?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-gray-600" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-              The note will be removed from your notes.
+              Are you sure you want to delete "{note.title}"? This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="bg-white text-gray-700 hover:bg-purple-50 border-purple-200">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              className="bg-red-600 hover:bg-red-700 text-white"
-            >
+            <AlertDialogCancel className="bg-white text-gray-700 hover:bg-purple-50 border-purple-200">Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} className="bg-red-600 hover:bg-red-700 text-white">
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

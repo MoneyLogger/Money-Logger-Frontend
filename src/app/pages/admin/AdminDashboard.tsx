@@ -1,183 +1,283 @@
+import { Link } from 'react-router';
 import { motion } from 'motion/react';
-import { useData } from '../../context/DataContext';
-import { api, toNum } from '../../lib/api';
+import { formatDistanceToNowStrict } from 'date-fns';
+import {
+  Users, Activity, Receipt, Wallet, ArrowUpRight, ArrowDownRight, Trash2, AlertTriangle, ChevronRight, UserPlus, PiggyBank,
+  ArrowDownCircle, ArrowUpCircle, ArrowRightLeft, ArrowUpFromLine, Ban, Loader2, RefreshCw,
+} from 'lucide-react';
+import { AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { api, AdminKpi, AdminOverview, AdminHealth } from '../../lib/api';
 import { useApi } from '../../lib/useApi';
-import { Users, TrendingUp, Wallet, Target, Activity, Zap, Shield, Brain } from 'lucide-react';
-import { LiveActivityRadar } from '../../components/admin/LiveActivityRadar';
-import { QuickStatsGrid } from '../../components/admin/QuickStatsGrid';
-import { PlatformCharts } from '../../components/admin/PlatformCharts';
-import { AIInsightsDashboard } from '../../components/admin/AIInsightsDashboard';
+import { compactINR, chartMargin, gridProps, xAxisProps, yAxisProps, tooltipProps } from '../../lib/chart';
+import { ChartLegend, useHiddenSeries } from '../../components/ChartLegend';
+import { AdminCard, CardHeader, PageIntro, Avatar, healthStyles } from '../../components/admin/AdminUI';
+
+type KpiKey = keyof AdminOverview['kpis'];
+
+const kpiMeta: Record<KpiKey, { label: string; icon: typeof Users; tint: string; stroke: string; inr?: boolean; seriesKey: 'signups' | 'active' | 'transactions' | 'money' }> = {
+  total_users: { label: 'Total users', icon: Users, tint: 'bg-blue-50 text-blue-600', stroke: '#3b82f6', seriesKey: 'signups' },
+  active_users: { label: 'Active (30 days)', icon: Activity, tint: 'bg-emerald-50 text-emerald-600', stroke: '#10b981', seriesKey: 'active' },
+  transactions: { label: 'Transactions', icon: Receipt, tint: 'bg-purple-50 text-purple-600', stroke: '#8b5cf6', seriesKey: 'transactions' },
+  money_tracked: { label: 'Money tracked', icon: Wallet, tint: 'bg-amber-50 text-amber-600', stroke: '#f59e0b', inr: true, seriesKey: 'money' },
+};
+
+const activityStyle = {
+  income: { icon: ArrowUpCircle, tint: 'bg-emerald-50 text-emerald-600' },
+  expense: { icon: ArrowDownCircle, tint: 'bg-red-50 text-red-600' },
+  transfer: { icon: ArrowRightLeft, tint: 'bg-blue-50 text-blue-600' },
+  saving: { icon: PiggyBank, tint: 'bg-purple-50 text-purple-600' },
+  withdraw: { icon: ArrowUpFromLine, tint: 'bg-rose-50 text-rose-600' },
+  signup: { icon: UserPlus, tint: 'bg-sky-50 text-sky-600' },
+} as const;
+
+function KpiCard({ k, kpi, trend, index }: { k: KpiKey; kpi: AdminKpi; trend: number[]; index: number }) {
+  const meta = kpiMeta[k];
+  const Icon = meta.icon;
+  const up = kpi.change >= 0;
+  return (
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.05 }}>
+      <AdminCard className="h-full p-4 sm:p-5 overflow-hidden">
+        <div className="flex items-center justify-between gap-2">
+          <div className={`p-2 rounded-xl ${meta.tint}`}>
+            <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+          <span className={`inline-flex items-center gap-0.5 text-xs font-semibold ${up ? 'text-emerald-600' : 'text-red-600'}`} title="vs previous 30 days">
+            {up ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
+            {Math.abs(kpi.change)}%
+          </span>
+        </div>
+        <p className="mt-3 text-xs sm:text-sm text-gray-500">{meta.label}</p>
+        <p className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
+          {meta.inr ? compactINR(kpi.value) : kpi.value.toLocaleString('en-IN')}
+        </p>
+        <div className="h-10 -mx-1 mt-2">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={trend.map((v, i) => ({ i, v }))} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
+              <defs>
+                <linearGradient id={`spark-${k}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={meta.stroke} stopOpacity={0.3} />
+                  <stop offset="100%" stopColor={meta.stroke} stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <YAxis hide domain={['dataMin', 'dataMax']} />
+              <Area type="monotone" dataKey="v" stroke={meta.stroke} strokeWidth={2} fill={`url(#spark-${k})`} dot={false} isAnimationActive={false} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </AdminCard>
+    </motion.div>
+  );
+}
 
 export function AdminDashboard() {
-  const { savingsGoals, notes, dataVersion } = useData();
-  const { data: stats } = useApi(() => api.getStats(), [dataVersion]);
-  const { data: txPage } = useApi(() => api.getDashboardTransactions({ page: 1 }), [dataVersion]);
+  const { data, error, loading, reload } = useApi(() => api.getAdminOverview(), []);
+  const series = useHiddenSeries();
+  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
 
-  // Calculate admin stats
-  const totalUsers = 1247; // Mock
-  const activeUsers = 892; // Mock
-  const totalTransactions = txPage?.total_count ?? 0;
-  const totalMoneyTracked = toNum(stats?.total_income);
-  const totalSavings = savingsGoals.reduce((sum, g) => sum + g.currentAmount, 0);
-  const predictionAccuracy = 94.7; // Mock
-  const dailyActiveUsers = 456; // Mock
-  const platformGrowth = 23.4; // Mock
+  if (!data) {
+    return (
+      <div className="py-24 flex flex-col items-center text-gray-500">
+        {error ? (
+          <>
+            <p className="text-red-600">{error}</p>
+            <button onClick={reload} className="mt-3 text-sm font-medium text-purple-600">
+              Try again
+            </button>
+          </>
+        ) : (
+          <Loader2 className="w-6 h-6 animate-spin" />
+        )}
+      </div>
+    );
+  }
 
-  const kpiCards = [
-    {
-      title: 'Total Users',
-      value: totalUsers.toLocaleString(),
-      change: '+12.5%',
-      icon: Users,
-      gradient: 'from-blue-500 to-cyan-500',
-      trend: [20, 35, 45, 55, 60, 75, 80],
-    },
-    {
-      title: 'Active Users',
-      value: activeUsers.toLocaleString(),
-      change: '+8.2%',
-      icon: Activity,
-      gradient: 'from-green-500 to-emerald-500',
-      trend: [30, 40, 38, 50, 55, 65, 70],
-    },
-    {
-      title: 'Transactions',
-      value: totalTransactions.toLocaleString(),
-      change: '+18.9%',
-      icon: TrendingUp,
-      gradient: 'from-purple-500 to-pink-500',
-      trend: [15, 25, 40, 35, 50, 60, 75],
-    },
-    {
-      title: 'Money Tracked',
-      value: `₹${(totalMoneyTracked / 1000000).toFixed(2)}M`,
-      change: '+25.7%',
-      icon: Wallet,
-      gradient: 'from-orange-500 to-amber-500',
-      trend: [10, 30, 25, 45, 60, 70, 85],
-    },
-    {
-      title: 'Total Savings',
-      value: `₹${(totalSavings / 1000).toFixed(0)}K`,
-      change: '+31.2%',
-      icon: Target,
-      gradient: 'from-emerald-500 to-teal-500',
-      trend: [5, 20, 35, 40, 55, 70, 80],
-    },
-    {
-      title: 'AI Accuracy',
-      value: `${predictionAccuracy}%`,
-      change: '+2.1%',
-      icon: Brain,
-      gradient: 'from-violet-500 to-purple-500',
-      trend: [85, 87, 90, 91, 92, 93, 94.7],
-    },
-    {
-      title: 'Daily Active',
-      value: dailyActiveUsers.toLocaleString(),
-      change: '+5.8%',
-      icon: Zap,
-      gradient: 'from-pink-500 to-rose-500',
-      trend: [200, 250, 300, 350, 400, 420, 456],
-    },
-    {
-      title: 'Growth Rate',
-      value: `+${platformGrowth}%`,
-      change: '+4.3%',
-      icon: Shield,
-      gradient: 'from-cyan-500 to-blue-500',
-      trend: [10, 12, 15, 18, 20, 22, 23.4],
-    },
-  ];
+  const healthOrder: AdminHealth[] = ['healthy', 'caution', 'at_risk', 'none'];
+  const healthData = healthOrder
+    .map((h) => ({ key: h, name: healthStyles[h].label, value: data.health[h], color: healthStyles[h].color }))
+    .filter((h) => h.value > 0);
+  const totalHealth = healthData.reduce((s, h) => s + h.value, 0);
 
   return (
-    <div className="min-h-screen bg-[#0B0F19] text-white p-6">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-8"
-      >
-        <h1 className="text-4xl font-bold mb-2 bg-gradient-to-r from-cyan-400 via-blue-400 to-purple-400 bg-clip-text text-transparent">
-          Command Center
-        </h1>
-        <p className="text-gray-400 text-lg">Financial Intelligence Dashboard</p>
-      </motion.div>
+    <div className="space-y-4 sm:space-y-6">
+      <PageIntro title="Overview" subtitle={`Platform health at a glance · ${today}`}>
+        <button
+          onClick={reload}
+          className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-white border border-gray-200 text-gray-700 hover:border-purple-300 hover:text-purple-700"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> <span className="hidden sm:inline">Refresh</span>
+        </button>
+      </PageIntro>
 
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        {kpiCards.map((card, index) => {
-          const Icon = card.icon;
-          return (
-            <motion.div
-              key={card.title}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.05 }}
-              whileHover={{ scale: 1.02, y: -5 }}
-              className="relative p-6 rounded-3xl bg-gradient-to-br from-gray-900/50 to-gray-800/30 border border-gray-700/50 backdrop-blur-xl overflow-hidden group"
-            >
-              {/* Glow Effect */}
-              <div className={`absolute -top-20 -right-20 w-40 h-40 bg-gradient-to-br ${card.gradient} opacity-20 blur-3xl group-hover:opacity-30 transition-opacity`} />
+      {/* KPIs */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        {(Object.keys(kpiMeta) as KpiKey[]).map((k, i) => (
+          <KpiCard key={k} k={k} kpi={data.kpis[k]} trend={data.series.map((s) => s[kpiMeta[k].seriesKey])} index={i} />
+        ))}
+      </div>
 
-              <div className="relative z-10">
-                {/* Icon */}
-                <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${card.gradient} flex items-center justify-center mb-4 shadow-lg`}>
-                  <Icon className="w-6 h-6 text-white" />
-                </div>
+      {/* Growth + health */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        <AdminCard className="lg:col-span-2 pb-4">
+          <CardHeader
+            title="User growth"
+            subtitle="Active users and new signups per month"
+            action={
+              <ChartLegend
+                className="justify-end -mr-2"
+                hidden={series.hidden}
+                onToggle={series.toggle}
+                items={[
+                  { key: 'active', label: 'Active users', color: '#8b5cf6', hasData: data.series.some((s) => s.active > 0) },
+                  { key: 'signups', label: 'New signups', color: '#3b82f6', hasData: data.series.some((s) => s.signups > 0) },
+                ]}
+              />
+            }
+          />
+          <div className="h-64 sm:h-72 px-2 sm:px-4 mt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={data.series} margin={chartMargin}>
+                <defs>
+                  <linearGradient id="gActive" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="#8b5cf6" stopOpacity={0} />
+                  </linearGradient>
+                  <linearGradient id="gSignups" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid {...gridProps} />
+                <XAxis dataKey="month" {...xAxisProps} />
+                <YAxis {...yAxisProps} tickFormatter={(v: number) => v.toLocaleString('en-IN')} width={40} allowDecimals={false} />
+                <Tooltip {...tooltipProps} formatter={(v: number) => v.toLocaleString('en-IN')} cursor={{ stroke: '#c4b5fd' }} />
+                <Area hide={series.isHidden('active')} type="monotone" dataKey="active" name="Active users" stroke="#8b5cf6" strokeWidth={2.5} fill="url(#gActive)" dot={false} activeDot={{ r: 5 }} />
+                <Area hide={series.isHidden('signups')} type="monotone" dataKey="signups" name="New signups" stroke="#3b82f6" strokeWidth={2.5} fill="url(#gSignups)" dot={false} activeDot={{ r: 5 }} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </AdminCard>
 
-                {/* Label */}
-                <p className="text-gray-400 text-sm mb-2">{card.title}</p>
-
-                {/* Value */}
-                <div className="flex items-end gap-3 mb-3">
-                  <motion.p
-                    key={card.value}
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    className="text-3xl font-bold text-white"
-                  >
-                    {card.value}
-                  </motion.p>
-                  <span className={`text-sm font-semibold mb-1 ${card.change.startsWith('+') ? 'text-green-400' : 'text-red-400'}`}>
-                    {card.change}
-                  </span>
-                </div>
-
-                {/* Mini Trend Chart */}
-                <div className="flex items-end gap-1 h-8">
-                  {card.trend.map((height, i) => (
-                    <motion.div
-                      key={i}
-                      initial={{ height: 0 }}
-                      animate={{ height: `${height}%` }}
-                      transition={{ delay: index * 0.05 + i * 0.02 }}
-                      className={`flex-1 bg-gradient-to-t ${card.gradient} rounded-t opacity-60`}
-                    />
+        <AdminCard className="pb-5">
+          <CardHeader title="Financial health" subtitle="Users by savings and balance" />
+          <div className="relative h-48 mt-2">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={healthData.length ? healthData : [{ name: 'None', value: 1, color: '#e5e7eb' }]}
+                  dataKey="value"
+                  innerRadius="64%"
+                  outerRadius="92%"
+                  paddingAngle={healthData.length > 1 ? 2 : 0}
+                  stroke="none"
+                >
+                  {(healthData.length ? healthData : [{ color: '#e5e7eb' }]).map((h, i) => (
+                    <Cell key={i} fill={h.color} />
                   ))}
-                </div>
-              </div>
-            </motion.div>
-          );
-        })}
+                </Pie>
+                {healthData.length > 0 && <Tooltip {...tooltipProps} formatter={(v: number) => `${v.toLocaleString('en-IN')} users`} />}
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-2xl font-bold text-gray-900">{totalHealth.toLocaleString('en-IN')}</span>
+              <span className="text-xs text-gray-500">users</span>
+            </div>
+          </div>
+          <ul className="px-4 sm:px-6 mt-3 space-y-2.5">
+            {healthOrder.map((h) => (
+              <li key={h} className="flex items-center gap-3 text-sm">
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: healthStyles[h].color }} />
+                <span className="text-gray-700 flex-1">{healthStyles[h].label}</span>
+                <span className="font-semibold text-gray-900">{data.health[h].toLocaleString('en-IN')}</span>
+                <span className="w-10 text-right text-xs text-gray-400">{totalHealth ? Math.round((data.health[h] / totalHealth) * 100) : 0}%</span>
+              </li>
+            ))}
+          </ul>
+          <p className="px-4 sm:px-6 mt-3 text-[11px] text-gray-400">Healthy: saving over 20% with a positive balance. At risk: balance below zero.</p>
+        </AdminCard>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-        {/* Main Charts */}
-        <div className="lg:col-span-2">
-          <PlatformCharts />
-        </div>
+      {/* Attention + lists */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
+        <AdminCard className="pb-2">
+          <CardHeader title="Needs attention" />
+          <div className="p-3 sm:p-4 space-y-2">
+            {[
+              { to: '/admin/trash', icon: Trash2, tint: 'bg-gray-100 text-gray-600', title: 'Deleted items in trash', sub: 'Restore anything deleted by mistake', value: data.attention.trash_items, valueTint: 'text-gray-900' },
+              { to: '/admin/users?filter=at_risk', icon: AlertTriangle, tint: 'bg-red-50 text-red-600', title: 'Users at risk', sub: 'Spending more than they earn', value: data.attention.at_risk_users, valueTint: 'text-red-600' },
+              { to: '/admin/users?filter=suspended', icon: Ban, tint: 'bg-amber-50 text-amber-600', title: 'Suspended accounts', sub: 'Cannot sign in', value: data.attention.suspended_users, valueTint: 'text-amber-600' },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link key={item.to} to={item.to} className="flex items-center gap-3 p-3 rounded-xl border border-gray-200/80 hover:border-purple-300 hover:bg-purple-50/40 transition-colors">
+                  <div className={`p-2 rounded-xl ${item.tint}`}>
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-gray-900">{item.title}</p>
+                    <p className="text-xs text-gray-500 truncate">{item.sub}</p>
+                  </div>
+                  <span className={`text-lg font-bold ${item.valueTint}`}>{item.value}</span>
+                  <ChevronRight className="w-4 h-4 text-gray-400" />
+                </Link>
+              );
+            })}
+          </div>
+        </AdminCard>
 
-        {/* Live Activity */}
-        <div>
-          <LiveActivityRadar />
-        </div>
-      </div>
+        <AdminCard className="pb-2">
+          <CardHeader
+            title="Newest users"
+            action={
+              <Link to="/admin/users" className="text-xs sm:text-sm font-medium text-purple-600 hover:text-purple-700 whitespace-nowrap">
+                View all
+              </Link>
+            }
+          />
+          {data.newest_users.length === 0 ? (
+            <p className="px-6 py-8 text-sm text-gray-400">No users yet.</p>
+          ) : (
+            <ul className="px-2 sm:px-3 py-2">
+              {data.newest_users.map((u) => (
+                <li key={u.id} className="flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-gray-50">
+                  <Avatar name={u.name} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-gray-900 truncate">{u.name}</p>
+                    <p className="text-xs text-gray-500 truncate">{u.email || `@${u.username}`}</p>
+                  </div>
+                  <span className={`hidden sm:inline-flex px-2 py-0.5 rounded-full border text-[11px] font-medium ${healthStyles[u.health].chip}`}>
+                    {healthStyles[u.health].label}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AdminCard>
 
-      {/* Quick Stats & AI Insights */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-        <QuickStatsGrid />
-        <AIInsightsDashboard />
+        <AdminCard className="pb-2 md:col-span-2 xl:col-span-1">
+          <CardHeader title="Recent activity" subtitle="Across all users" />
+          {data.recent_activity.length === 0 ? (
+            <p className="px-6 py-8 text-sm text-gray-400">Nothing yet.</p>
+          ) : (
+            <ul className="px-2 sm:px-3 py-2">
+              {data.recent_activity.map((a, i) => {
+                const st = activityStyle[a.kind] ?? activityStyle.expense;
+                const Icon = st.icon;
+                return (
+                  <li key={i} className="flex items-center gap-3 px-2 py-2.5">
+                    <div className={`p-2 rounded-xl shrink-0 ${st.tint}`}>
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <p className="min-w-0 flex-1 text-sm text-gray-700 leading-snug">
+                      <span className="font-medium text-gray-900">{a.user}</span> {a.text}
+                      {a.amount != null && <span className="font-semibold text-gray-900"> · ₹{a.amount.toLocaleString('en-IN')}</span>}
+                    </p>
+                    <span className="text-xs text-gray-400 whitespace-nowrap">{formatDistanceToNowStrict(new Date(a.at), { addSuffix: true })}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </AdminCard>
       </div>
     </div>
   );

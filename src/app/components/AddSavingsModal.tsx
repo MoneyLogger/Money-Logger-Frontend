@@ -1,13 +1,9 @@
-import { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
+import { useState, useEffect, FormEvent } from 'react';
 import { useData, PaymentMethod } from '../context/DataContext';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
-import { Input } from './ui/input';
-import { Label } from './ui/label';
-import { Textarea } from './ui/textarea';
-import { Button } from './ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import { CreditCard, Wallet } from 'lucide-react';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from './ui/sheet';
+import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from './ui/drawer';
+import { useIsMobile } from './ui/use-mobile';
+import { CreditCard, Banknote, PiggyBank, ArrowUpFromLine, Check, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { errorMessage, todayISO } from '../lib/api';
 
@@ -18,8 +14,14 @@ interface AddSavingsModalProps {
   mode?: 'add' | 'withdraw';
 }
 
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const field =
+  'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/40 focus:border-purple-400';
+const label = 'block text-xs font-medium text-gray-600 mb-1.5';
+
 export function AddSavingsModal({ isOpen, onClose, preselectedGoalId, mode = 'add' }: AddSavingsModalProps) {
   const { addToSavings, withdrawFromSavings, savingsGoals, balances: balance } = useData();
+  const isMobile = useIsMobile();
   const isWithdraw = mode === 'withdraw';
   const [selectedGoalId, setSelectedGoalId] = useState('');
   const [amount, setAmount] = useState('');
@@ -30,68 +32,17 @@ export function AddSavingsModal({ isOpen, onClose, preselectedGoalId, mode = 'ad
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (preselectedGoalId) {
-      setSelectedGoalId(preselectedGoalId);
-    }
+    if (preselectedGoalId) setSelectedGoalId(preselectedGoalId);
   }, [preselectedGoalId]);
 
-  const selectableGoals = isWithdraw
-    ? savingsGoals.filter(g => g.currentAmount > 0)
-    : savingsGoals.filter(g => g.status !== 'completed');
-  const selectedGoal = savingsGoals.find(g => g.id === selectedGoalId);
-  const availableBalance = isWithdraw
-    ? selectedGoal?.currentAmount ?? 0
-    : source === 'upi' ? balance.upi : balance.cash;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!selectedGoalId) {
-      toast.error('Please select a savings goal');
-      return;
-    }
-
-    if (!amount || Number(amount) <= 0) {
-      toast.error('Please enter a valid amount');
-      return;
-    }
-
-    if (Number(amount) > availableBalance) {
-      toast.error(
-        isWithdraw
-          ? `This goal only has ₹${availableBalance.toLocaleString()} saved`
-          : `Insufficient balance! You have ₹${availableBalance.toLocaleString()} available in ${source === 'upi' ? 'UPI' : 'Cash'}`,
-      );
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const message = isWithdraw
-        ? await withdrawFromSavings({
-            goalId: selectedGoalId,
-            amount: Number(amount),
-            source,
-            spentOn: spentOn.trim() || undefined,
-            note: note.trim() || undefined,
-            date,
-          })
-        : await addToSavings({
-            goalId: selectedGoalId,
-            amount: Number(amount),
-            source,
-            note: note.trim() || undefined,
-            date,
-          });
-      toast.success(isWithdraw ? message : `${message} 💰`);
-      resetForm();
-      onClose();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  };
+  const selectableGoals = isWithdraw ? savingsGoals.filter((g) => g.currentAmount > 0) : savingsGoals.filter((g) => g.status !== 'completed');
+  const selectedGoal = savingsGoals.find((g) => g.id === selectedGoalId);
+  const sourceBalance = source === 'upi' ? balance.upi : balance.cash;
+  const limit = isWithdraw ? selectedGoal?.currentAmount ?? 0 : sourceBalance;
+  const remaining = selectedGoal ? Math.max(0, selectedGoal.targetAmount - selectedGoal.currentAmount) : 0;
+  const quickFill = isWithdraw ? selectedGoal?.currentAmount ?? 0 : Math.min(remaining, sourceBalance);
+  const amountNum = Number(amount);
+  const tooMuch = amountNum > 0 && selectedGoal != null && amountNum > limit;
 
   const resetForm = () => {
     setSelectedGoalId('');
@@ -107,201 +58,228 @@ export function AddSavingsModal({ isOpen, onClose, preselectedGoalId, mode = 'ad
     onClose();
   };
 
-  const remaining = selectedGoal ? selectedGoal.targetAmount - selectedGoal.currentAmount : 0;
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedGoalId) return toast.error('Choose a savings goal');
+    if (!(amountNum > 0)) return toast.error('Enter an amount greater than 0');
+    if (amountNum > limit) {
+      return toast.error(
+        isWithdraw ? `This goal only has ${inr(limit)} saved` : `Only ${inr(limit)} available in ${source === 'upi' ? 'UPI' : 'cash'}`,
+      );
+    }
+    setSaving(true);
+    try {
+      const message = isWithdraw
+        ? await withdrawFromSavings({ goalId: selectedGoalId, amount: amountNum, source, spentOn: spentOn.trim() || undefined, note: note.trim() || undefined, date })
+        : await addToSavings({ goalId: selectedGoalId, amount: amountNum, source, note: note.trim() || undefined, date });
+      toast.success(message);
+      resetForm();
+      onClose();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="bg-gradient-to-br from-white via-blue-50/30 to-purple-50/30 border-purple-200 max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-            {isWithdraw ? 'Withdraw from Savings' : 'Add to Savings'}
-          </DialogTitle>
-        </DialogHeader>
+  const accent = isWithdraw
+    ? { band: 'from-rose-500 to-orange-500', btn: 'from-rose-500 to-orange-500', icon: ArrowUpFromLine }
+    : { band: 'from-blue-600 to-purple-600', btn: 'from-blue-600 to-purple-600', icon: PiggyBank };
+  const HeaderIcon = accent.icon;
+  const title = isWithdraw ? 'Withdraw from savings' : 'Add to savings';
 
-        <form onSubmit={handleSubmit} className="space-y-6 mt-4">
-          {/* Select Goal */}
-          <div className="space-y-3">
-            <Label className="text-gray-700 font-semibold text-lg">Select Goal</Label>
-            <Select value={selectedGoalId} onValueChange={setSelectedGoalId}>
-              <SelectTrigger className="h-14 text-lg bg-white border-purple-200">
-                <SelectValue placeholder="Choose a savings goal" />
-              </SelectTrigger>
-              <SelectContent>
-                {selectableGoals.map(goal => (
-                  <SelectItem key={goal.id} value={goal.id}>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl">{goal.emoji}</span>
-                      <span>{goal.title}</span>
-                      <span className="text-gray-500 text-sm ml-2">
-                        (₹{goal.currentAmount.toLocaleString()} / ₹{goal.targetAmount.toLocaleString()})
+  const body = (
+    <form onSubmit={handleSubmit} className="flex flex-col">
+      {/* Header band */}
+      <div className={`relative px-5 py-4 bg-gradient-to-r ${accent.band} text-white`}>
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+            <HeaderIcon className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-bold text-lg leading-tight">{title}</p>
+            <p className="text-xs text-white/80 truncate">
+              {isWithdraw ? 'Take money out of a goal' : 'Move money into a goal'}
+            </p>
+          </div>
+        </div>
+        <button type="button" onClick={handleClose} className="absolute top-3 right-3 p-1.5 rounded-lg bg-white/20 hover:bg-white/30" aria-label="Close">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="px-5 py-4 space-y-4">
+        {/* Goal */}
+        <div>
+          <span className={label}>Goal</span>
+          {selectableGoals.length === 0 ? (
+            <p className="px-3 py-3 rounded-xl bg-gray-50 text-sm text-gray-500">
+              {isWithdraw ? 'No goal has money saved yet.' : 'No active goals. Create a goal first.'}
+            </p>
+          ) : (
+            <div role="radiogroup" className="space-y-1.5 max-h-40 overflow-y-auto p-0.5 -m-0.5">
+              {selectableGoals.map((g) => {
+                const on = g.id === selectedGoalId;
+                const pct = g.targetAmount > 0 ? Math.min(100, (g.currentAmount / g.targetAmount) * 100) : 0;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setSelectedGoalId(g.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl border text-left transition-colors ${
+                      on ? 'border-purple-400 bg-purple-50 ring-1 ring-purple-400' : 'border-gray-200 hover:border-purple-300'
+                    }`}
+                  >
+                    <span className="text-xl shrink-0">{g.emoji}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-gray-900 truncate">{g.title}</span>
+                      <span className="block h-1 mt-1 rounded-full bg-gray-100 overflow-hidden">
+                        <span className="block h-full rounded-full bg-gradient-to-r from-blue-500 to-purple-500" style={{ width: `${pct}%` }} />
                       </span>
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {selectedGoal && !isWithdraw && (
-              <motion.div
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="p-4 rounded-xl bg-purple-50 border border-purple-200"
-              >
-                <p className="text-sm text-gray-600">
-                  <span className="font-semibold text-purple-600">
-                    ₹{remaining.toLocaleString()}
-                  </span>{' '}
-                  remaining to complete this goal
-                </p>
-              </motion.div>
-            )}
-          </div>
-
-          {/* Amount */}
-          <div className="space-y-3">
-            <Label htmlFor="amount" className="text-gray-700 font-semibold text-lg">
-              {isWithdraw ? 'Amount to Withdraw' : 'Amount to Save'}
-            </Label>
-            <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl text-gray-600 font-semibold">
-                ₹
-              </span>
-              <Input
-                id="amount"
-                type="number"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="5000"
-                className="h-16 text-2xl pl-10 bg-white border-purple-200 focus:border-purple-400 focus:ring-purple-400"
-                min="1"
-                max={availableBalance}
-              />
-            </div>
-            {!isWithdraw && remaining > 0 && (
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setAmount(Math.min(remaining, availableBalance).toString())}
-                  className="text-xs border-purple-200 hover:bg-purple-50"
-                >
-                  Complete Goal (₹{Math.min(remaining, availableBalance).toLocaleString()})
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {/* Source */}
-          <div className="space-y-3">
-            <Label className="text-gray-700 font-semibold text-lg">{isWithdraw ? 'Return Money To' : 'Money Source'}</Label>
-            <div className="grid grid-cols-2 gap-4">
-              <motion.button
-                type="button"
-                onClick={() => setSource('upi')}
-                className={`p-4 rounded-2xl border-2 transition-all ${
-                  source === 'upi'
-                    ? 'border-purple-600 bg-purple-100'
-                    : 'border-gray-200 hover:border-purple-300 bg-white'
-                }`}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <CreditCard className={`w-8 h-8 mx-auto mb-2 ${source === 'upi' ? 'text-purple-600' : 'text-gray-400'}`} />
-                <p className={`font-semibold ${source === 'upi' ? 'text-purple-600' : 'text-gray-700'}`}>
-                  UPI / Bank
-                </p>
-                <p className="text-sm text-gray-600 mt-1">
-                  Balance: ₹{balance.upi.toLocaleString()}
-                </p>
-              </motion.button>
-
-              <motion.button
-                type="button"
-                onClick={() => setSource('cash')}
-                className={`p-4 rounded-2xl border-2 transition-all ${
-                  source === 'cash'
-                    ? 'border-purple-600 bg-purple-100'
-                    : 'border-gray-200 hover:border-purple-300 bg-white'
-                }`}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-              >
-                <Wallet className={`w-8 h-8 mx-auto mb-2 ${source === 'cash' ? 'text-purple-600' : 'text-gray-400'}`} />
-                <p className={`font-semibold ${source === 'cash' ? 'text-purple-600' : 'text-gray-700'}`}>
-                  Cash
-                </p>
-                <p className="text-sm text-gray-600 mt-1">
-                  Balance: ₹{balance.cash.toLocaleString()}
-                </p>
-              </motion.button>
-            </div>
-          </div>
-
-          {isWithdraw && (
-            <div className="space-y-2">
-              <Label htmlFor="spentOn" className="text-gray-700 font-semibold">
-                Spent directly on (Optional)
-              </Label>
-              <Input
-                id="spentOn"
-                value={spentOn}
-                onChange={(e) => setSpentOn(e.target.value)}
-                placeholder="e.g., Medical. Leave empty to return the money to your balance"
-                className="bg-white border-purple-200"
-                maxLength={100}
-              />
+                    </span>
+                    <span className="text-xs text-gray-500 whitespace-nowrap">
+                      {inr(g.currentAmount)} / {inr(g.targetAmount)}
+                    </span>
+                    {on && <Check className="w-4 h-4 text-purple-600 shrink-0" />}
+                  </button>
+                );
+              })}
             </div>
           )}
+        </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="savingsDate" className="text-gray-700 font-semibold">
+        {/* Amount */}
+        <div>
+          <label htmlFor="savings-amount" className={label}>
+            Amount
+          </label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-semibold">₹</span>
+            <input
+              id="savings-amount"
+              type="number"
+              inputMode="decimal"
+              min="1"
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0"
+              className={`${field} pl-7 text-base font-semibold ${tooMuch ? 'border-red-300 focus:ring-red-500/30 focus:border-red-400' : ''}`}
+            />
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+            <span className={tooMuch ? 'text-red-600' : 'text-gray-500'}>
+              {selectedGoal
+                ? isWithdraw
+                  ? `${inr(limit)} saved in this goal`
+                  : `${inr(limit)} available in ${source === 'upi' ? 'UPI' : 'cash'}`
+                : 'Choose a goal first'}
+            </span>
+            {selectedGoal && quickFill > 0 && (
+              <button
+                type="button"
+                onClick={() => setAmount(String(quickFill))}
+                className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 text-xs font-medium hover:bg-purple-100 whitespace-nowrap"
+              >
+                {isWithdraw ? `Withdraw all ${inr(quickFill)}` : `Complete goal ${inr(quickFill)}`}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Source */}
+        <div>
+          <span className={label}>{isWithdraw ? 'Return money to' : 'Take money from'}</span>
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              { key: 'upi', name: 'UPI / Bank', icon: CreditCard, bal: balance.upi },
+              { key: 'cash', name: 'Cash', icon: Banknote, bal: balance.cash },
+            ] as const).map((o) => {
+              const on = source === o.key;
+              const Icon = o.icon;
+              return (
+                <button
+                  key={o.key}
+                  type="button"
+                  onClick={() => setSource(o.key)}
+                  className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors ${
+                    on ? 'border-purple-400 bg-purple-50 ring-1 ring-purple-400' : 'border-gray-200 hover:border-purple-300'
+                  }`}
+                >
+                  <Icon className={`w-5 h-5 shrink-0 ${on ? 'text-purple-600' : 'text-gray-400'}`} />
+                  <span className="min-w-0">
+                    <span className={`block text-sm font-semibold ${on ? 'text-purple-700' : 'text-gray-700'}`}>{o.name}</span>
+                    <span className="block text-[11px] text-gray-500">{inr(o.bal)}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {isWithdraw && (
+          <div>
+            <label htmlFor="spent-on" className={label}>
+              Spent on <span className="text-gray-400 font-normal">(optional)</span>
+            </label>
+            <input id="spent-on" value={spentOn} onChange={(e) => setSpentOn(e.target.value)} placeholder="e.g. Medical" maxLength={100} className={field} />
+            <p className="mt-1 text-[11px] text-gray-400">Leave empty to put the money back into your balance.</p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="savings-date" className={label}>
               Date
-            </Label>
-            <Input
-              id="savingsDate"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="bg-white border-purple-200"
-            />
+            </label>
+            <input id="savings-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
           </div>
+          <div>
+            <label htmlFor="savings-note" className={label}>
+              Note <span className="text-gray-400 font-normal">(optional)</span>
+            </label>
+            <input id="savings-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note" maxLength={255} className={field} />
+          </div>
+        </div>
+      </div>
 
-          {/* Note */}
-          <div className="space-y-2">
-            <Label htmlFor="note" className="text-gray-700 font-semibold">
-              Note (Optional)
-            </Label>
-            <Textarea
-              id="note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Add a note about this savings..."
-              rows={3}
-              className="bg-white border-purple-200 focus:border-purple-400 focus:ring-purple-400 resize-none"
-              maxLength={255}
-            />
-          </div>
+      <div className="px-5 pb-5 pt-1 flex gap-2">
+        <button type="button" onClick={handleClose} className="flex-1 py-3 rounded-xl border border-gray-200 font-semibold text-gray-700 hover:bg-gray-50">
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={saving || selectableGoals.length === 0}
+          className={`flex-[2] inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r ${accent.btn} text-white font-semibold disabled:opacity-60`}
+        >
+          {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+          {saving ? 'Saving…' : isWithdraw ? 'Withdraw' : 'Add to savings'}
+        </button>
+      </div>
+    </form>
+  );
 
-          {/* Action Buttons */}
-          <div className="flex gap-3 pt-4">
-            <Button
-              type="button"
-              onClick={handleClose}
-              variant="outline"
-              className="flex-1 h-14 text-lg bg-white border-purple-200 text-gray-700 hover:bg-purple-50"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={saving}
-              className="flex-1 h-14 text-lg bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-semibold"
-            >
-              {saving ? 'Saving…' : isWithdraw ? 'Withdraw' : 'Add to Savings'}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+  if (isMobile) {
+    return (
+      <Drawer open={isOpen} onOpenChange={(o) => !o && handleClose()}>
+        <DrawerContent className="bg-white overflow-hidden max-h-[92vh]">
+          <DrawerTitle className="sr-only">{title}</DrawerTitle>
+          <DrawerDescription className="sr-only">{isWithdraw ? 'Withdraw money from a savings goal' : 'Add money to a savings goal'}</DrawerDescription>
+          <div className="overflow-y-auto mt-3 pb-[env(safe-area-inset-bottom)]">{body}</div>
+        </DrawerContent>
+      </Drawer>
+    );
+  }
+
+  return (
+    <Sheet open={isOpen} onOpenChange={(o) => !o && handleClose()}>
+      <SheetContent side="right" className="bg-white p-0 gap-0 w-full sm:max-w-md overflow-y-auto [&>button:last-child]:hidden">
+        <SheetTitle className="sr-only">{title}</SheetTitle>
+        <SheetDescription className="sr-only">{isWithdraw ? 'Withdraw money from a savings goal' : 'Add money to a savings goal'}</SheetDescription>
+        {body}
+      </SheetContent>
+    </Sheet>
   );
 }

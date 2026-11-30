@@ -1,454 +1,494 @@
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import { useData } from '../context/DataContext';
-import { Target, Plus, AlertTriangle, TrendingUp, Edit2, Check, X, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { Target, Plus, AlertTriangle, Pencil, Check, X, Trash2, ChevronLeft, ChevronRight, CircleCheck, Flame, Loader2 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { api, errorMessage } from '../lib/api';
+import { api, errorMessage, BudgetRow } from '../lib/api';
 import { useApi } from '../lib/useApi';
+import { CategoryDropdown, CUSTOM_CATEGORY } from '../components/CategoryDropdown';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
 
-export function Budget() {
-  const { dataVersion } = useData();
-  const now = new Date();
-  const [period, setPeriod] = useState({ month: now.getMonth() + 1, year: now.getFullYear() });
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [newCategory, setNewCategory] = useState('');
-  const [newLimit, setNewLimit] = useState('');
-  const [newThreshold, setNewThreshold] = useState('80');
-  const [editLimit, setEditLimit] = useState('');
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+type Level = 'ok' | 'near' | 'over';
+
+/** Same rule as the backend: over at 100%, near once the budget's own alert threshold is reached. */
+const levelOf = (pct: number, threshold: number): Level => (pct >= 100 ? 'over' : pct >= threshold ? 'near' : 'ok');
+
+const levelStyle: Record<Level, { label: string; chip: string; bar: string; text: string; ring: string }> = {
+  ok: { label: 'On track', chip: 'bg-emerald-50 text-emerald-700', bar: 'from-emerald-400 to-teal-500', text: 'text-emerald-600', ring: '#10b981' },
+  near: { label: 'Near limit', chip: 'bg-amber-50 text-amber-700', bar: 'from-amber-400 to-orange-500', text: 'text-amber-600', ring: '#f59e0b' },
+  over: { label: 'Over budget', chip: 'bg-red-50 text-red-700', bar: 'from-red-500 to-pink-500', text: 'text-red-600', ring: '#ef4444' },
+};
+
+function Card({ className = '', children }: { className?: string; children: ReactNode }) {
+  return <div className={`rounded-2xl bg-white/90 border border-gray-200/70 shadow-sm ${className}`}>{children}</div>;
+}
+
+function Ring({ pct, color }: { pct: number; color: string }) {
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  const shown = Math.max(0, Math.min(100, pct));
+  return (
+    <div className="relative w-32 h-32 shrink-0">
+      <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+        <circle cx="60" cy="60" r={r} fill="none" stroke="#f1f5f9" strokeWidth="10" />
+        <motion.circle
+          cx="60"
+          cy="60"
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          initial={{ strokeDashoffset: c }}
+          animate={{ strokeDashoffset: c - (shown / 100) * c }}
+          transition={{ duration: 1, ease: 'easeOut' }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-bold leading-none" style={{ color }}>
+          {Math.round(pct)}%
+        </span>
+        <span className="text-[11px] text-gray-500 mt-1">used</span>
+      </div>
+    </div>
+  );
+}
+
+const thresholdPresets = [50, 70, 80, 90];
+
+function NewBudgetDialog({
+  open,
+  onOpenChange,
+  monthLabel,
+  categories,
+  existing,
+  onCreate,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  monthLabel: string;
+  categories: string[];
+  existing: string[];
+  onCreate: (body: { category: string; amount: number; alert_threshold: number }) => Promise<void>;
+}) {
+  const [category, setCategory] = useState('');
+  const [custom, setCustom] = useState('');
+  const [amount, setAmount] = useState('');
+  const [threshold, setThreshold] = useState(80);
   const [saving, setSaving] = useState(false);
 
-  const { data, error, reload } = useApi(() => api.getBudgets(period.month, period.year), [period.month, period.year, dataVersion]);
-  const { data: categoryData } = useApi(() => api.getCategories(), []);
+  const reset = () => {
+    setCategory('');
+    setCustom('');
+    setAmount('');
+    setThreshold(80);
+  };
 
-  const budgets = (data?.budget_data ?? []).map(b => ({
-    id: b.id,
-    category: b.category,
-    limit: b.amount,
-    spent: b.spent,
-    status: b.status,
-    alertThreshold: b.alert_threshold,
-  }));
-
-  const handleAddBudget = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    const limit = parseFloat(newLimit);
-    if (!limit || limit <= 0) {
-      toast.error('Please enter a valid budget limit');
-      return;
-    }
-
-    if (!newCategory.trim()) {
-      toast.error('Please enter a category name');
-      return;
-    }
-
-    const threshold = Math.min(100, Math.max(0, parseInt(newThreshold, 10) || 80));
-
+    const name = (category === CUSTOM_CATEGORY ? custom : category).trim();
+    const amt = parseFloat(amount);
+    if (!name) return toast.error('Choose a category');
+    if (!(amt > 0)) return toast.error('Enter a budget amount greater than 0');
     setSaving(true);
     try {
-      const res = await api.createBudget({
-        category: newCategory.trim(),
-        amount: limit,
-        month: data?.selected_month ?? period.month,
-        year: data?.selected_year ?? period.year,
-        alert_threshold: threshold,
-        period: 'MONTHLY',
-      });
-      toast.success(res.message || `Budget created for ${newCategory}`);
-      setNewCategory('');
-      setNewLimit('');
-      setNewThreshold('80');
-      setShowAddForm(false);
-      await reload();
-    } catch (err) {
-      toast.error(errorMessage(err));
+      await onCreate({ category: name, amount: amt, alert_threshold: threshold });
+      reset();
+      onOpenChange(false);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleUpdateBudget = async (budgetId: number) => {
-    const limit = parseFloat(editLimit);
-    if (!limit || limit <= 0) {
-      toast.error('Please enter a valid budget limit');
-      return;
-    }
-
-    try {
-      await api.updateBudget(budgetId, { amount: limit });
-      toast.success('Budget updated');
-      setEditingId(null);
-      setEditLimit('');
-      await reload();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  };
-
-  const handleDeleteBudget = async (budgetId: number, category: string) => {
-    try {
-      await api.deleteBudget(budgetId);
-      toast.success(`Budget for ${category} deleted`);
-      await reload();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  };
-
-  const startEditing = (budget: typeof budgets[0]) => {
-    setEditingId(budget.id);
-    setEditLimit(budget.limit.toString());
-  };
-
-  const getProgressColor = (percentage: number) => {
-    if (percentage >= 100) return { bg: 'bg-red-500', text: 'text-red-600', light: 'bg-red-50' };
-    if (percentage >= 80) return { bg: 'bg-orange-500', text: 'text-orange-600', light: 'bg-orange-50' };
-    if (percentage >= 50) return { bg: 'bg-yellow-500', text: 'text-yellow-600', light: 'bg-yellow-50' };
-    return { bg: 'bg-green-500', text: 'text-green-600', light: 'bg-green-50' };
-  };
-
-  const totalBudget = data?.total_budget ?? 0;
-  const totalSpent = data?.total_spent ?? 0;
-  const totalPercentage = data?.total_percentage ?? 0;
+  const field = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/40 focus:border-purple-400';
+  const available = categories.filter((c) => !existing.includes(c));
 
   return (
-    <div className="space-y-8 pb-20 md:pb-8">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex items-center justify-between flex-wrap gap-4"
-      >
-        <div className="flex items-center gap-4">
-          <div className="p-4 bg-gradient-to-br from-purple-500 to-pink-600 rounded-2xl shadow-lg">
-            <Target className="w-8 h-8 text-white" />
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) reset();
+        onOpenChange(o);
+      }}
+    >
+      <DialogContent className="bg-white sm:max-w-md">
+        <DialogTitle className="text-lg font-bold text-gray-900">New budget</DialogTitle>
+        <DialogDescription className="text-sm text-gray-500 -mt-2">Set a spending limit for {monthLabel}.</DialogDescription>
+        <form onSubmit={submit} className="space-y-4">
+          <div>
+            <span id="new-budget-cat" className="block text-xs font-medium text-gray-600 mb-1.5">Category</span>
+            <CategoryDropdown
+              value={category}
+              onChange={setCategory}
+              options={available}
+              allowCustom
+              labelId="new-budget-cat"
+              triggerClassName={field}
+            />
+            {category === CUSTOM_CATEGORY && (
+              <input value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={50} placeholder="Category name" className={`${field} mt-2`} autoFocus />
+            )}
           </div>
           <div>
-            <h1 className="text-3xl font-bold">Budget Manager</h1>
-            <p className="text-gray-600">Track spending limits by category</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 bg-white/80 backdrop-blur-sm rounded-xl border border-gray-200/50 shadow-sm p-1">
-          <button
-            onClick={() => data && setPeriod({ month: data.prev_month, year: data.prev_year })}
-            className="p-2 rounded-lg hover:bg-gray-100"
-            aria-label="Previous month"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <span className="px-2 font-semibold min-w-[140px] text-center">
-            {data ? `${data.month_name} ${data.selected_year}` : '…'}
-          </span>
-          <button
-            onClick={() => data && setPeriod({ month: data.next_month, year: data.next_year })}
-            className="p-2 rounded-lg hover:bg-gray-100"
-            aria-label="Next month"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        </div>
-        
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => setShowAddForm(true)}
-          className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl shadow-lg hover:shadow-xl transition-all"
-        >
-          <Plus className="w-5 h-5" />
-          <span>Add Budget</span>
-        </motion.button>
-      </motion.div>
-      
-      {error && <p className="text-red-600">{error}</p>}
-
-      {/* Overall Summary */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-        className="bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg p-6"
-      >
-        <h2 className="text-xl font-bold mb-4">Overall Budget</h2>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-          <div className="p-4 bg-gradient-to-br from-blue-50 to-blue-100/50 rounded-xl">
-            <p className="text-sm text-gray-600 mb-1">Total Budget</p>
-            <p className="text-2xl font-bold text-blue-600">₹{totalBudget.toLocaleString()}</p>
-          </div>
-          
-          <div className="p-4 bg-gradient-to-br from-purple-50 to-purple-100/50 rounded-xl">
-            <p className="text-sm text-gray-600 mb-1">Total Spent</p>
-            <p className="text-2xl font-bold text-purple-600">₹{totalSpent.toLocaleString()}</p>
-          </div>
-          
-          <div className="p-4 bg-gradient-to-br from-green-50 to-green-100/50 rounded-xl">
-            <p className="text-sm text-gray-600 mb-1">Remaining</p>
-            <p className="text-2xl font-bold text-green-600">₹{Math.max(0, totalBudget - totalSpent).toLocaleString()}</p>
-          </div>
-        </div>
-        
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-gray-600">Overall Progress</span>
-            <span className={`font-bold ${getProgressColor(totalPercentage).text}`}>
-              {totalPercentage.toFixed(1)}%
-            </span>
-          </div>
-          <div className="h-4 bg-gray-100 rounded-full overflow-hidden">
-            <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${Math.min(100, totalPercentage)}%` }}
-              transition={{ delay: 0.3, duration: 0.8 }}
-              className={`h-full rounded-full ${getProgressColor(totalPercentage).bg}`}
+            <label htmlFor="new-budget-amt" className="block text-xs font-medium text-gray-600 mb-1.5">Monthly limit (₹)</label>
+            <input
+              id="new-budget-amt"
+              type="number"
+              inputMode="decimal"
+              min="1"
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="e.g. 5000"
+              className={`${field} font-semibold`}
             />
           </div>
-        </div>
-      </motion.div>
-      
-      {/* Add Budget Form */}
-      <AnimatePresence>
-        {showAddForm && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg overflow-hidden"
-          >
-            <div className="p-6 bg-gradient-to-r from-purple-50 to-pink-50 border-b border-gray-200/50">
-              <h2 className="text-xl font-bold">Add New Budget</h2>
-            </div>
-            
-            <form onSubmit={handleAddBudget} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Category Name</label>
-                <input
-                  type="text"
-                  list="budget-categories"
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value)}
-                  placeholder="e.g., Food, Travels, Rent"
-                  maxLength={50}
-                  required
-                  className="w-full px-4 py-3 bg-white border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 transition-all"
-                />
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Budget Limit</label>
-                <input
-                  type="number"
-                  value={newLimit}
-                  onChange={(e) => setNewLimit(e.target.value)}
-                  placeholder="Enter budget limit"
-                  step="0.01"
-                  required
-                  className="w-full px-4 py-3 bg-white border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 transition-all"
-                />
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Alert at (% used)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={newThreshold}
-                  onChange={(e) => setNewThreshold(e.target.value)}
-                  className="w-full px-4 py-3 bg-white border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-purple-500 transition-all"
-                />
-              </div>
-
-              <datalist id="budget-categories">
-                {(categoryData?.categories ?? []).map(c => <option key={c} value={c} />)}
-              </datalist>
-
-              <div className="flex gap-3">
+          <div>
+            <span className="block text-xs font-medium text-gray-600 mb-1.5">Warn me when I've used</span>
+            <div className="grid grid-cols-4 gap-2">
+              {thresholdPresets.map((t) => (
                 <button
-                  type="submit"
-                  disabled={saving}
-                  className="flex-1 py-3 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl font-medium hover:shadow-lg transition-all"
-                >
-                  Create Budget
-                </button>
-                <button
+                  key={t}
                   type="button"
-                  onClick={() => {
-                    setShowAddForm(false);
-                    setNewCategory('');
-                    setNewLimit('');
-                  }}
-                  className="px-6 py-3 bg-gray-100 text-gray-700 rounded-xl font-medium hover:bg-gray-200 transition-all"
+                  onClick={() => setThreshold(t)}
+                  className={`py-2 rounded-xl border text-sm font-medium transition-colors ${
+                    threshold === t ? 'border-purple-500 bg-purple-50 text-purple-700 ring-1 ring-purple-500' : 'border-gray-200 text-gray-600 hover:border-purple-300'
+                  }`}
                 >
-                  Cancel
+                  {t}%
                 </button>
-              </div>
-            </form>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      
-      {/* Budget Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {budgets.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="col-span-full p-12 text-center bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg"
-          >
-            <Target className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <h3 className="text-xl font-bold text-gray-400 mb-2">No Budgets Yet</h3>
-            <p className="text-gray-500 mb-6">Create your first budget to start tracking spending limits</p>
-            <button
-              onClick={() => setShowAddForm(true)}
-              className="px-6 py-3 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl font-medium shadow-lg hover:shadow-xl transition-all"
-            >
-              Create Budget
+              ))}
+            </div>
+          </div>
+          <div className="flex gap-2 pt-1">
+            <button type="button" onClick={() => onOpenChange(false)} className="flex-1 py-2.5 rounded-xl border border-gray-200 font-semibold text-gray-700 hover:bg-gray-50">
+              Cancel
             </button>
-          </motion.div>
-        ) : (
-          budgets.map((budget, index) => {
-            const percentage = budget.limit > 0 ? (budget.spent / budget.limit) * 100 : 0;
-            const colors = getProgressColor(percentage);
-            const isEditing = editingId === budget.id;
-            const remaining = budget.limit - budget.spent;
-            
-            return (
-              <motion.div
-                key={budget.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 * index }}
-                className={`relative overflow-hidden bg-white/80 backdrop-blur-sm rounded-2xl border shadow-lg hover:shadow-xl transition-all ${
-                  percentage >= 100 ? 'border-red-300' :
-                  percentage >= 80 ? 'border-orange-300' :
-                  'border-gray-200/50'
-                }`}
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-[2] inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold disabled:opacity-60"
+            >
+              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+              Create budget
+            </button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function BudgetCard({
+  b,
+  index,
+  onSave,
+  onDelete,
+}: {
+  b: BudgetRow;
+  index: number;
+  onSave: (id: number, amount: number) => Promise<boolean>;
+  onDelete: (b: BudgetRow) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(String(b.amount));
+  const [saving, setSaving] = useState(false);
+  const pct = b.amount > 0 ? (b.spent / b.amount) * 100 : 0;
+  const level = levelOf(pct, b.alert_threshold);
+  const st = levelStyle[level];
+  const remaining = b.amount - b.spent;
+
+  const save = async () => {
+    const amt = parseFloat(value);
+    if (!(amt > 0)) return toast.error('Enter a limit greater than 0');
+    setSaving(true);
+    const ok = await onSave(b.id, amt);
+    setSaving(false);
+    if (ok) setEditing(false);
+  };
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04 }}>
+      <Card className="h-full p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="font-semibold text-gray-900 truncate">{b.category}</h3>
+            <span className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${st.chip}`}>
+              {level === 'ok' ? <CircleCheck className="w-3 h-3" /> : level === 'near' ? <Flame className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+              {st.label}
+            </span>
+          </div>
+          {!editing && (
+            <div className="flex -mr-1.5 -mt-1 shrink-0">
+              <button
+                onClick={() => {
+                  setValue(String(b.amount));
+                  setEditing(true);
+                }}
+                className="p-2 rounded-lg text-gray-400 hover:text-purple-600 hover:bg-purple-50"
+                aria-label={`Edit ${b.category} limit`}
+                title="Edit limit"
               >
-                <div className={`absolute inset-0 ${colors.light} opacity-30`} />
-                
-                <div className="relative p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <div className={`p-3 ${colors.light} rounded-xl`}>
-                        <Target className={`w-6 h-6 ${colors.text}`} />
-                      </div>
-                      <div>
-                        <h3 className="text-xl font-bold text-gray-900">{budget.category}</h3>
-                        <p className="text-sm text-gray-600">
-                          {budget.status === 'danger' ? 'Budget exceeded!' :
-                           budget.status === 'warning' ? 'Almost at limit' :
-                           'On track'}
-                        </p>
-                      </div>
-                    </div>
-                    
-                    {!isEditing ? (
-                      <div className="flex gap-1">
-                        <button
-                          onClick={() => startEditing(budget)}
-                          className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                          title="Edit limit"
-                        >
-                          <Edit2 className="w-5 h-5 text-gray-600" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteBudget(budget.id, budget.category)}
-                          className="p-2 hover:bg-red-100 rounded-lg transition-colors"
-                          title="Delete budget"
-                        >
-                          <Trash2 className="w-5 h-5 text-red-500" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleUpdateBudget(budget.id)}
-                          className="p-2 hover:bg-green-100 rounded-lg transition-colors"
-                        >
-                          <Check className="w-5 h-5 text-green-600" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            setEditingId(null);
-                            setEditLimit('');
-                          }}
-                          className="p-2 hover:bg-red-100 rounded-lg transition-colors"
-                        >
-                          <X className="w-5 h-5 text-red-600" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  
-                  {percentage >= 80 && (
-                    <div className={`flex items-center gap-2 mb-4 p-3 ${colors.light} rounded-lg border ${
-                      percentage >= 100 ? 'border-red-300' : 'border-orange-300'
-                    }`}>
-                      <AlertTriangle className={`w-5 h-5 ${colors.text}`} />
-                      <span className={`text-sm font-medium ${colors.text}`}>
-                        {percentage >= 100 
-                          ? `Exceeded by ₹${Math.abs(remaining).toLocaleString()}`
-                          : `Only ₹${remaining.toLocaleString()} remaining`
-                        }
-                      </span>
-                    </div>
-                  )}
-                  
-                  <div className="grid grid-cols-3 gap-4 mb-4">
-                    <div>
-                      <p className="text-xs text-gray-600 mb-1">Spent</p>
-                      <p className={`text-lg font-bold ${colors.text}`}>
-                        ₹{budget.spent.toLocaleString()}
-                      </p>
-                    </div>
-                    
-                    <div>
-                      <p className="text-xs text-gray-600 mb-1">Limit</p>
-                      {isEditing ? (
-                        <input
-                          type="number"
-                          value={editLimit}
-                          onChange={(e) => setEditLimit(e.target.value)}
-                          className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-purple-500/50"
-                        />
-                      ) : (
-                        <p className="text-lg font-bold text-gray-900">
-                          ₹{budget.limit.toLocaleString()}
-                        </p>
-                      )}
-                    </div>
-                    
-                    <div>
-                      <p className="text-xs text-gray-600 mb-1">Remaining</p>
-                      <p className={`text-lg font-bold ${remaining >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                        ₹{remaining.toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-gray-600">Progress</span>
-                      <span className={`font-bold ${colors.text}`}>{percentage.toFixed(1)}%</span>
-                    </div>
-                    <div className="h-3 bg-gray-100 rounded-full overflow-hidden">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${Math.min(100, percentage)}%` }}
-                        transition={{ delay: 0.3 + index * 0.1, duration: 0.8 }}
-                        className={`h-full rounded-full ${colors.bg}`}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })
-        )}
+                <Pencil className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => onDelete(b)}
+                className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"
+                aria-label={`Delete ${b.category} budget`}
+                title="Delete budget"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-3 flex items-baseline gap-1.5 flex-wrap">
+          <span className={`text-xl font-bold ${st.text}`}>{inr(b.spent)}</span>
+          {editing ? (
+            <span className="inline-flex items-center gap-1 text-sm text-gray-500">
+              of ₹
+              <input
+                type="number"
+                inputMode="decimal"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') save();
+                  if (e.key === 'Escape') setEditing(false);
+                }}
+                className="w-24 px-2 py-1 border border-purple-300 rounded-lg text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-purple-500/40"
+                autoFocus
+              />
+              <button onClick={save} disabled={saving} className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50" aria-label="Save limit">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+              </button>
+              <button onClick={() => setEditing(false)} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100" aria-label="Cancel">
+                <X className="w-4 h-4" />
+              </button>
+            </span>
+          ) : (
+            <span className="text-sm text-gray-500">of {inr(b.amount)}</span>
+          )}
+        </div>
+
+        {/* Progress with a tick at the alert threshold */}
+        <div className="relative mt-3 h-2 rounded-full bg-gray-100">
+          <motion.div
+            initial={{ width: 0 }}
+            animate={{ width: `${Math.min(100, pct)}%` }}
+            transition={{ duration: 0.7, delay: 0.1 + index * 0.04 }}
+            className={`h-full rounded-full bg-gradient-to-r ${st.bar}`}
+          />
+          {b.alert_threshold > 0 && b.alert_threshold < 100 && (
+            <span
+              className="absolute -top-1 h-4 w-0.5 rounded-full bg-gray-400/70"
+              style={{ left: `${b.alert_threshold}%` }}
+              title={`Alert at ${b.alert_threshold}%`}
+            />
+          )}
+        </div>
+
+        <div className="mt-2 flex items-center justify-between text-xs">
+          <span className={remaining >= 0 ? 'text-gray-600' : 'text-red-600 font-semibold'}>
+            {remaining >= 0 ? `${inr(remaining)} left` : `${inr(-remaining)} over`}
+          </span>
+          <span className="text-gray-400">{Math.round(pct)}% · alert {b.alert_threshold}%</span>
+        </div>
+      </Card>
+    </motion.div>
+  );
+}
+
+export function Budget() {
+  const { dataVersion } = useData();
+  const now = new Date();
+  const [period, setPeriod] = useState({ month: now.getMonth() + 1, year: now.getFullYear() });
+  const [adding, setAdding] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<BudgetRow | null>(null);
+
+  const { data, error, loading, reload } = useApi(() => api.getBudgets(period.month, period.year), [period.month, period.year, dataVersion]);
+  const { data: categoryData } = useApi(() => api.getCategories(), []);
+
+  const rows = [...(data?.budget_data ?? [])].sort((a, b) => b.spent / (b.amount || 1) - a.spent / (a.amount || 1));
+  const totalBudget = data?.total_budget ?? 0;
+  const totalSpent = data?.total_spent ?? 0;
+  const totalPct = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
+  const overall = levelStyle[totalPct >= 100 ? 'over' : totalPct >= 80 ? 'near' : 'ok'];
+  const counts = rows.reduce(
+    (acc, b) => {
+      acc[levelOf(b.amount > 0 ? (b.spent / b.amount) * 100 : 0, b.alert_threshold)]++;
+      return acc;
+    },
+    { ok: 0, near: 0, over: 0 } as Record<Level, number>,
+  );
+
+  const monthLabel = data ? `${data.month_name} ${data.selected_year}` : '';
+
+  const create = async (body: { category: string; amount: number; alert_threshold: number }) => {
+    try {
+      const res = await api.createBudget({
+        ...body,
+        month: data?.selected_month ?? period.month,
+        year: data?.selected_year ?? period.year,
+        period: 'MONTHLY',
+      });
+      toast.success(res.message || `Budget created for ${body.category}`);
+      await reload();
+    } catch (err) {
+      toast.error(errorMessage(err));
+      throw err;
+    }
+  };
+
+  const saveLimit = async (id: number, amount: number) => {
+    try {
+      await api.updateBudget(id, { amount });
+      toast.success('Budget updated');
+      await reload();
+      return true;
+    } catch (err) {
+      toast.error(errorMessage(err));
+      return false;
+    }
+  };
+
+  const confirmDelete = async () => {
+    const b = pendingDelete;
+    setPendingDelete(null);
+    if (!b) return;
+    try {
+      await api.deleteBudget(b.id);
+      toast.success(`Budget for ${b.category} deleted`);
+      await reload();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  return (
+    <div className="space-y-4 sm:space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Budget</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Spending limits for each category</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-gray-200">
+            <button
+              onClick={() => data && setPeriod({ month: data.prev_month, year: data.prev_year })}
+              className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+              aria-label="Previous month"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-1.5 sm:px-2 min-w-[76px] sm:min-w-[112px] text-center text-sm font-semibold text-gray-800 whitespace-nowrap">
+              {data ? (
+                <>
+                  <span className="sm:hidden">{`${data.month_name.slice(0, 3)} ${data.selected_year}`}</span>
+                  <span className="hidden sm:inline">{monthLabel}</span>
+                </>
+              ) : (
+                '…'
+              )}
+            </span>
+            <button
+              onClick={() => data && setPeriod({ month: data.next_month, year: data.next_year })}
+              className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+              aria-label="Next month"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <button
+            onClick={() => setAdding(true)}
+            className="ml-auto sm:ml-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-sm font-semibold shadow-sm hover:shadow-md whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span className="sm:hidden">New</span>
+            <span className="hidden sm:inline">New budget</span>
+          </button>
+        </div>
       </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {!data && !error && <p className="py-16 text-center text-gray-500">{loading ? 'Loading budgets…' : null}</p>}
+
+      {data && rows.length > 0 && (
+        <>
+          {/* Overview */}
+          <Card className="p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row items-center gap-5 sm:gap-8">
+              <Ring pct={totalPct} color={overall.ring} />
+              <div className="flex-1 min-w-0 w-full text-center sm:text-left">
+                <h2 className="text-lg sm:text-xl font-bold text-gray-900">
+                  {inr(totalSpent)} <span className="text-gray-400 font-medium">of {inr(totalBudget)} spent</span>
+                </h2>
+                <div className="mt-4 grid grid-cols-3 gap-2 sm:max-w-md">
+                  {(['ok', 'near', 'over'] as Level[]).map((l) => (
+                    <div key={l} className={`rounded-xl px-3 py-2 ${levelStyle[l].chip}`}>
+                      <p className="text-lg font-bold leading-tight">{counts[l]}</p>
+                      <p className="text-[11px] font-medium whitespace-nowrap">{l === 'over' ? 'Over limit' : levelStyle[l].label}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          {/* Budgets */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+            {rows.map((b, i) => (
+              <BudgetCard key={b.id} b={b} index={i} onSave={saveLimit} onDelete={setPendingDelete} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {data && rows.length === 0 && (
+        <Card className="py-14 px-6 flex flex-col items-center text-center">
+          <div className="p-3 rounded-2xl bg-purple-50 text-purple-600 mb-3">
+            <Target className="w-7 h-7" />
+          </div>
+          <p className="font-semibold text-gray-900">No budgets for {data.month_name}</p>
+          <p className="text-sm text-gray-500 mt-1 max-w-sm">Set a limit for a category and you'll see how much is left as you spend.</p>
+          <button
+            onClick={() => setAdding(true)}
+            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-sm font-semibold"
+          >
+            <Plus className="w-4 h-4" /> Create a budget
+          </button>
+        </Card>
+      )}
+
+      <NewBudgetDialog
+        open={adding}
+        onOpenChange={setAdding}
+        monthLabel={monthLabel}
+        categories={categoryData?.categories ?? []}
+        existing={rows.map((r) => r.category)}
+        onCreate={create}
+      />
+
+      <AlertDialog open={!!pendingDelete} onOpenChange={(o) => !o && setPendingDelete(null)}>
+        <AlertDialogContent className="bg-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the {pendingDelete?.category} budget?</AlertDialogTitle>
+            <AlertDialogDescription>Your transactions stay as they are. Only the spending limit for this month is removed.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete} className="bg-red-600 hover:bg-red-700 text-white">
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

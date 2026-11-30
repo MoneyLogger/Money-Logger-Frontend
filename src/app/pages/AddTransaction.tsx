@@ -6,6 +6,7 @@ import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { api, errorMessage, todayISO } from '../lib/api';
 import { useApi } from '../lib/useApi';
+import { CategoryDropdown } from '../components/CategoryDropdown';
 
 const FALLBACK_CATEGORIES = ['Food', 'Snacks', 'Salary', 'Family', 'Friend', 'Rent', 'Travels', 'Home Things', 'Loan', 'Purchasing', 'Cashback', 'Others'];
 
@@ -89,29 +90,29 @@ export function AddTransaction() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto pb-20 md:pb-8">
+    <div className="max-w-2xl mx-auto">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         className="bg-white/80 backdrop-blur-sm rounded-3xl border border-gray-200/50 shadow-xl overflow-hidden"
       >
         {/* Header */}
-        <div className="p-8 bg-gradient-to-r from-blue-50 to-purple-50 border-b border-gray-200/50">
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+        <div className="p-5 sm:p-8 bg-gradient-to-r from-blue-50 to-purple-50 border-b border-gray-200/50">
+          <h1 className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
             Add Transaction
           </h1>
-          <p className="text-gray-600 mt-2">Record your income, expense, or transfer money</p>
+          <p className="text-sm sm:text-base text-gray-600 mt-1 sm:mt-2">Record your income, expense, or transfer money</p>
         </div>
         
-        <form onSubmit={handleSubmit} className="p-8 space-y-6">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-8 space-y-5 sm:space-y-6">
           {/* Transaction Type Toggle */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-3">Transaction Type</label>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setType('income')}
-                className={`relative p-4 rounded-xl border-2 transition-all ${
+                className={`relative p-3 sm:p-4 rounded-xl border-2 transition-all ${
                   type === 'income'
                     ? 'border-green-500 bg-green-50'
                     : 'border-gray-200 bg-white hover:border-green-300'
@@ -130,7 +131,7 @@ export function AddTransaction() {
               <button
                 type="button"
                 onClick={() => setType('expense')}
-                className={`relative p-4 rounded-xl border-2 transition-all ${
+                className={`relative p-3 sm:p-4 rounded-xl border-2 transition-all ${
                   type === 'expense'
                     ? 'border-red-500 bg-red-50'
                     : 'border-gray-200 bg-white hover:border-red-300'
@@ -149,7 +150,7 @@ export function AddTransaction() {
               <button
                 type="button"
                 onClick={() => setType('switch')}
-                className={`relative p-4 rounded-xl border-2 transition-all ${
+                className={`relative p-3 sm:p-4 rounded-xl border-2 transition-all ${
                   type === 'switch'
                     ? 'border-blue-500 bg-blue-50'
                     : 'border-gray-200 bg-white hover:border-blue-300'
@@ -225,20 +226,16 @@ export function AddTransaction() {
             /* Regular Income/Expense UI */
             <>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-3">Category</label>
-                <div className="relative">
-                  <Tag className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="w-full pl-12 pr-4 py-3 bg-white border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all appearance-none cursor-pointer"
-                  >
-                    {categories.map(cat => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                    <option value="__custom">+ Custom category…</option>
-                  </select>
-                </div>
+                <label id="add-category-label" className="block text-sm font-medium text-gray-700 mb-3">Category</label>
+                <CategoryDropdown
+                  value={category}
+                  onChange={setCategory}
+                  options={categories}
+                  allowCustom
+                  labelId="add-category-label"
+                  icon={<Tag className="w-5 h-5 text-gray-400 shrink-0" />}
+                  triggerClassName="px-4 py-3 bg-white border-2 border-gray-200 rounded-xl focus:outline-none"
+                />
                 {category === '__custom' && (
                   <input
                     type="text"
@@ -257,7 +254,7 @@ export function AddTransaction() {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('upi')}
-                    className={`p-4 rounded-xl border-2 transition-all ${
+                    className={`p-3 sm:p-4 rounded-xl border-2 transition-all ${
                       paymentMethod === 'upi'
                         ? 'border-indigo-500 bg-indigo-50'
                         : 'border-gray-200 bg-white hover:border-indigo-300'
@@ -277,7 +274,7 @@ export function AddTransaction() {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod('cash')}
-                    className={`p-4 rounded-xl border-2 transition-all ${
+                    className={`p-3 sm:p-4 rounded-xl border-2 transition-all ${
                       paymentMethod === 'cash'
                         ? 'border-green-500 bg-green-50'
                         : 'border-gray-200 bg-white hover:border-green-300'

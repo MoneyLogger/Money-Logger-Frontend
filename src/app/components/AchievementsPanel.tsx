@@ -17,82 +17,119 @@ export function AchievementsPanel() {
     { id: '8', title: 'Healthy Saver', description: 'Saving health score of 80+', icon: '🌟', requirement: 'Health score 80', unlocked: stats.savingHealthScore >= 80 },
   ];
 
-  return (
-    <div className="mb-12">
-      <h2 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-        <Trophy className="w-6 h-6 text-purple-600" />
-        Achievements
-      </h2>
+  const unlockedCount = allAchievements.filter((a) => a.unlocked).length;
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+  return (
+    <section className="mb-8 sm:mb-12">
+      <div className="flex items-end justify-between gap-3 mb-4 sm:mb-6">
+        <h2 className="text-xl sm:text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <Trophy className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" />
+          Achievements
+        </h2>
+        <span className="text-xs sm:text-sm font-medium text-gray-500">
+          <span className="text-purple-600 font-bold">{unlockedCount}</span> / {allAchievements.length} unlocked
+        </span>
+      </div>
+
+      <div className="mb-4 sm:mb-6 h-2 rounded-full bg-gray-200/70 overflow-hidden">
+        <motion.div
+          initial={{ width: 0 }}
+          animate={{ width: `${(unlockedCount / allAchievements.length) * 100}%` }}
+          transition={{ duration: 0.8 }}
+          className="h-full rounded-full bg-gradient-to-r from-yellow-400 via-orange-500 to-pink-500"
+        />
+      </div>
+
+      <div className="md:hidden grid grid-cols-2 gap-3">
         {allAchievements.map((achievement, index) => {
           const isUnlocked = achievement.unlocked;
 
           return (
             <motion.div
               key={achievement.id}
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: index * 0.05 }}
-              whileHover={isUnlocked ? { scale: 1.05 } : {}}
-              className={`relative p-6 rounded-3xl border-2 overflow-hidden ${
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: index * 0.04 }}
+              whileHover={isUnlocked ? { y: -3 } : {}}
+              className={`relative h-full flex flex-col items-center text-center p-3 sm:p-5 rounded-2xl border overflow-hidden transition-shadow ${
                 isUnlocked
-                  ? 'bg-gradient-to-br from-yellow-50 via-orange-50 to-yellow-50 border-yellow-300 shadow-lg'
-                  : 'bg-gray-100 border-gray-300 opacity-60'
+                  ? 'bg-gradient-to-br from-amber-50 via-orange-50 to-yellow-50 border-amber-200 shadow-md hover:shadow-lg'
+                  : 'bg-white/60 border-dashed border-gray-300'
               }`}
             >
-              {/* Decorative Background */}
-              {isUnlocked && (
-                <div className="absolute inset-0 bg-gradient-to-br from-yellow-200/20 to-orange-200/20" />
-              )}
-
-              <div className="relative z-10">
-                {/* Icon */}
-                <div className="text-5xl mb-3 text-center filter">
-                  {isUnlocked ? achievement.icon : '🔒'}
-                </div>
-
-                {/* Title */}
-                <h3 className={`text-lg font-bold text-center mb-2 ${isUnlocked ? 'text-gray-900' : 'text-gray-600'}`}>
-                  {isUnlocked ? achievement.title : '???'}
-                </h3>
-
-                {/* Description */}
-                <p className={`text-sm text-center mb-3 ${isUnlocked ? 'text-gray-700' : 'text-gray-500'}`}>
-                  {isUnlocked ? achievement.description : achievement.requirement}
-                </p>
-
-                {/* Unlocked Date or Lock Icon */}
-                {isUnlocked ? (
-                  <div className="text-center">
-                    <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-yellow-200 text-yellow-800 text-xs font-semibold">
-                      <Trophy className="w-3 h-3" />
-                      Unlocked
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-center">
-                    <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gray-200 text-gray-600 text-xs">
-                      <Lock className="w-3 h-3" />
-                      Locked
-                    </div>
-                  </div>
-                )}
+              <div
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl mb-2 sm:mb-3 ${
+                  isUnlocked ? 'bg-white shadow-sm' : 'bg-gray-100 grayscale'
+                }`}
+              >
+                {isUnlocked ? achievement.icon : <Lock className="w-5 h-5 sm:w-6 sm:h-6 text-gray-400" />}
               </div>
 
-              {/* Shine Effect for Unlocked */}
+              <h3 className={`text-sm sm:text-base font-bold leading-tight mb-1 ${isUnlocked ? 'text-gray-900' : 'text-gray-500'}`}>
+                {achievement.title}
+              </h3>
+
+              <p className={`text-xs sm:text-sm leading-snug mb-3 flex-1 ${isUnlocked ? 'text-gray-600' : 'text-gray-400'}`}>
+                {isUnlocked ? achievement.description : achievement.requirement}
+              </p>
+
+              {isUnlocked ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-200/80 text-amber-800 text-[11px] font-semibold">
+                  <Trophy className="w-3 h-3" /> Unlocked
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 text-[11px] font-medium">
+                  <Lock className="w-3 h-3" /> Locked
+                </span>
+              )}
+
               {isUnlocked && (
                 <motion.div
-                  initial={{ x: '-100%', opacity: 0 }}
-                  animate={{ x: '200%', opacity: [0, 1, 0] }}
-                  transition={{ duration: 2, repeat: Infinity, repeatDelay: 3 }}
-                  className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent skew-x-12"
+                  initial={{ x: '-150%' }}
+                  animate={{ x: '150%' }}
+                  transition={{ duration: 2, repeat: Infinity, repeatDelay: 4 }}
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent skew-x-12"
                 />
               )}
             </motion.div>
           );
         })}
       </div>
-    </div>
+      {/* Tablet / desktop: compact horizontal tiles */}
+      <div className="hidden md:grid md:grid-cols-2 2xl:grid-cols-4 gap-3">
+        {allAchievements.map((a, index) => (
+          <motion.div
+            key={a.id}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.03 }}
+            className={`flex items-center gap-3 px-4 py-3 rounded-2xl border transition-colors ${
+              a.unlocked ? 'bg-gradient-to-r from-amber-50 to-orange-50/60 border-amber-200' : 'bg-white/70 border-gray-200/80'
+            }`}
+          >
+            <div
+              className={`w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-2xl ${
+                a.unlocked ? 'bg-white shadow-sm' : 'bg-gray-100'
+              }`}
+            >
+              {a.unlocked ? a.icon : <Lock className="w-5 h-5 text-gray-400" />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className={`text-sm font-semibold truncate ${a.unlocked ? 'text-gray-900' : 'text-gray-600'}`}>{a.title}</p>
+              <p className="text-xs text-gray-500 truncate">{a.unlocked ? a.description : a.requirement}</p>
+            </div>
+            {a.unlocked ? (
+              <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-800 text-[11px] font-semibold">
+                <Trophy className="w-3 h-3" /> Unlocked
+              </span>
+            ) : (
+              <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 text-[11px] font-medium">
+                <Lock className="w-3 h-3" /> Locked
+              </span>
+            )}
+          </motion.div>
+        ))}
+      </div>
+    </section>
   );
 }

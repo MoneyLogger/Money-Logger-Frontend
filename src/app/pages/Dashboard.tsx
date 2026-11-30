@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useData } from '../context/DataContext';
-import { ArrowUpCircle, ArrowDownCircle, Wallet, CreditCard, Banknote, TrendingUp, Search, Filter, ArrowRightLeft, AlertCircle, Sparkles, PiggyBank, Pin, Trash2, Check, ChevronLeft, ChevronRight, FlaskConical } from 'lucide-react';
+import { ArrowUpCircle, ArrowDownCircle, Wallet, CreditCard, Banknote, TrendingUp, Search, Filter, ArrowRightLeft, AlertCircle, Sparkles, PiggyBank, Pin, Check, ChevronLeft, ChevronRight, FlaskConical } from 'lucide-react';
 import { motion } from 'motion/react';
 import { format } from 'date-fns';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { api, errorMessage, toNum, DashboardTx } from '../lib/api';
 import { useApi } from '../lib/useApi';
+import { TransactionDetail } from '../components/TransactionDetail';
+import { CategoryDropdown } from '../components/CategoryDropdown';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
 
 type RowKind = 'ledger' | 'savings' | 'whatif';
@@ -23,6 +25,13 @@ export function Dashboard() {
   const [filterCategory, setFilterCategory] = useState('all');
   const [page, setPage] = useState(1);
   const [pendingDelete, setPendingDelete] = useState<DashboardTx | null>(null);
+  const [selected, setSelected] = useState<DashboardTx | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // New page of results: start the list from the top.
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: 0 });
+  }, [page]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
@@ -67,6 +76,8 @@ export function Dashboard() {
     try {
       const res = await api.toggleTransactionPin(t.id);
       toast.success(res.is_pinned ? 'Transaction pinned' : 'Transaction unpinned');
+      // Keep the open detail card in sync.
+      setSelected((s) => (s && s.id === t.id && rowKind(s) === rowKind(t) ? { ...s, is_pinned: res.is_pinned } : s));
       markChanged();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -115,124 +126,108 @@ export function Dashboard() {
   };
 
   return (
-    <div className="space-y-8 pb-20 md:pb-8">
+    <div className="space-y-5 md:space-y-8 -mb-[5rem] md:-mb-6">
       {stats?.whatif && (
-        <div className="flex items-center gap-3 px-5 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
-          <FlaskConical className="w-5 h-5" />
+        <div className="flex items-start sm:items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+          <FlaskConical className="w-5 h-5 shrink-0" />
           What-If mode is on. Numbers include simulated transactions, and new transactions are not saved for real.
         </div>
       )}
 
-      {/* Quick Insight Banner */}
-      {stats && totalIncome + totalExpense > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className={`relative overflow-hidden rounded-2xl ${
-            isHealthy 
-              ? 'bg-gradient-to-r from-green-500 to-emerald-500' 
-              : balance.total >= 0 
-                ? 'bg-gradient-to-r from-yellow-500 to-orange-500'
-                : 'bg-gradient-to-r from-red-500 to-pink-500'
-          }`}
-        >
-          <div className="px-6 py-4 text-white flex items-center justify-between flex-wrap gap-4">
-            <div className="flex items-center gap-3">
-              {isHealthy ? (
-                <Sparkles className="w-6 h-6" />
-              ) : (
-                <AlertCircle className="w-6 h-6" />
-              )}
-              <div>
-                <p className="font-bold text-lg">
-                  {isHealthy 
-                    ? '🎉 Great job! Your finances are healthy!' 
-                    : balance.total >= 0
-                      ? '⚠️ Watch your spending - savings rate is low'
-                      : '🚨 Alert: You\'re in the red!'}
-                </p>
-                <p className="text-sm text-white/80">
-                  {isHealthy 
-                    ? `Savings rate: ${savingsRate.toFixed(1)}% • Keep it up!`
-                    : balance.total >= 0
-                      ? `Savings rate: ${savingsRate.toFixed(1)}% • Try to save at least 20%`
-                      : `Current balance: ₹${balance.total.toLocaleString()} • Take action now`}
-                </p>
-                {stats.warning_message && (
-                  <p className="text-sm text-white mt-1">{stats.warning_message}</p>
-                )}
-              </div>
-            </div>
+      {/* Quick insight strip: one compact row, taps through to Survival */}
+      {stats && totalIncome + totalExpense > 0 && (() => {
+        const tone = isHealthy
+          ? { wrap: 'bg-emerald-50 border-emerald-200', icon: 'bg-emerald-500', title: 'text-emerald-900', chip: 'bg-emerald-100 text-emerald-700', sub: 'text-emerald-800/80', Icon: Sparkles, text: 'Your finances are healthy' }
+          : balance.total >= 0
+            ? { wrap: 'bg-amber-50 border-amber-200', icon: 'bg-amber-500', title: 'text-amber-900', chip: 'bg-amber-100 text-amber-700', sub: 'text-amber-800/80', Icon: AlertCircle, text: 'Savings rate is low' }
+            : { wrap: 'bg-red-50 border-red-200', icon: 'bg-red-500', title: 'text-red-900', chip: 'bg-red-100 text-red-700', sub: 'text-red-800/80', Icon: AlertCircle, text: "You're in the red" };
+        const TIcon = tone.Icon;
+        return (
+          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
             <Link
               to="/survival"
-              className="px-4 py-2 bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-xl text-sm font-medium transition-all"
+              className={`group flex items-center gap-3 px-3 sm:px-4 py-2.5 rounded-2xl border ${tone.wrap} hover:shadow-sm transition-shadow`}
             >
-              View Survival Dashboard →
+              <span className={`w-8 h-8 shrink-0 rounded-xl ${tone.icon} text-white flex items-center justify-center`}>
+                <TIcon className="w-4 h-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className={`text-sm font-semibold truncate ${tone.title}`}>{tone.text}</span>
+                  <span className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${tone.chip}`}>
+                    {balance.total >= 0 ? `${savingsRate.toFixed(0)}% saved` : `₹${Math.abs(balance.total).toLocaleString()} short`}
+                  </span>
+                </span>
+                {stats.warning_message && (
+                  <span className={`block mt-0.5 text-xs truncate ${tone.sub}`}>{stats.warning_message}</span>
+                )}
+              </span>
+              <ChevronRight className="w-5 h-5 shrink-0 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
             </Link>
-          </div>
-        </motion.div>
-      )}
+          </motion.div>
+        );
+      })()}
       
       {/* Summary Cards */}
       <motion.div 
         variants={container}
         initial="hidden"
         animate="show"
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-6"
       >
         {/* Total Income */}
-        <motion.div variants={item} className="relative overflow-hidden">
+        <motion.div variants={item} className="relative rounded-2xl">
           <div className="absolute inset-0 bg-gradient-to-br from-green-500/10 to-emerald-500/5 rounded-2xl" />
-          <div className="relative p-6 backdrop-blur-sm bg-white/80 rounded-2xl border border-green-200/50 shadow-lg hover:shadow-xl transition-shadow">
-            <div className="flex items-center justify-between mb-4">
-              <div className="p-3 bg-green-100 rounded-xl">
-                <ArrowUpCircle className="w-6 h-6 text-green-600" />
+          <div className="relative h-full p-4 sm:p-6 backdrop-blur-sm bg-white/80 rounded-2xl border border-green-200/50 shadow-lg hover:shadow-xl transition-shadow">
+            <div className="flex items-center justify-between mb-3 sm:mb-4">
+              <div className="p-2 sm:p-3 bg-green-100 rounded-xl">
+                <ArrowUpCircle className="w-5 h-5 sm:w-6 sm:h-6 text-green-600" />
               </div>
               <TrendingUp className="w-5 h-5 text-green-500" />
             </div>
-            <h3 className="text-sm text-gray-600 mb-1">Total Income</h3>
-            <p className="text-3xl font-bold text-green-600">₹{totalIncome.toLocaleString()}</p>
+            <h3 className="text-xs sm:text-sm text-gray-600 mb-1">Total Income</h3>
+            <p className="text-xl sm:text-3xl font-bold text-green-600 break-all">₹{totalIncome.toLocaleString()}</p>
           </div>
         </motion.div>
         
         {/* Total Expense */}
-        <motion.div variants={item} className="relative overflow-hidden">
+        <motion.div variants={item} className="relative rounded-2xl">
           <div className="absolute inset-0 bg-gradient-to-br from-red-500/10 to-pink-500/5 rounded-2xl" />
-          <div className="relative p-6 backdrop-blur-sm bg-white/80 rounded-2xl border border-red-200/50 shadow-lg hover:shadow-xl transition-shadow">
-            <div className="flex items-center justify-between mb-4">
-              <div className="p-3 bg-red-100 rounded-xl">
-                <ArrowDownCircle className="w-6 h-6 text-red-600" />
+          <div className="relative h-full p-4 sm:p-6 backdrop-blur-sm bg-white/80 rounded-2xl border border-red-200/50 shadow-lg hover:shadow-xl transition-shadow">
+            <div className="flex items-center justify-between mb-3 sm:mb-4">
+              <div className="p-2 sm:p-3 bg-red-100 rounded-xl">
+                <ArrowDownCircle className="w-5 h-5 sm:w-6 sm:h-6 text-red-600" />
               </div>
               <TrendingUp className="w-5 h-5 text-red-500 rotate-180" />
             </div>
-            <h3 className="text-sm text-gray-600 mb-1">Total Expense</h3>
-            <p className="text-3xl font-bold text-red-600">₹{totalExpense.toLocaleString()}</p>
+            <h3 className="text-xs sm:text-sm text-gray-600 mb-1">Total Expense</h3>
+            <p className="text-xl sm:text-3xl font-bold text-red-600 break-all">₹{totalExpense.toLocaleString()}</p>
           </div>
         </motion.div>
         
         {/* Net Balance */}
-        <motion.div variants={item} className="relative overflow-hidden">
+        <motion.div variants={item} className="relative rounded-2xl col-span-2 md:col-span-1">
           <div className="absolute inset-0 bg-gradient-to-br from-blue-500/10 via-purple-500/10 to-pink-500/5 rounded-2xl" />
-          <div className="relative p-6 backdrop-blur-sm bg-white/80 rounded-2xl border border-purple-200/50 shadow-lg hover:shadow-xl transition-shadow">
-            <div className="flex items-center justify-between mb-4">
-              <div className="p-3 bg-gradient-to-br from-blue-100 to-purple-100 rounded-xl">
-                <Wallet className="w-6 h-6 bg-gradient-to-br from-blue-600 to-purple-600 bg-clip-text text-transparent" />
+          <div className="relative h-full p-4 sm:p-6 backdrop-blur-sm bg-white/80 rounded-2xl border border-purple-200/50 shadow-lg hover:shadow-xl transition-shadow">
+            <div className="flex items-center justify-between mb-3 sm:mb-4">
+              <div className="p-2 sm:p-3 bg-gradient-to-br from-blue-100 to-purple-100 rounded-xl">
+                <Wallet className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" />
               </div>
               <span className={`text-sm font-medium ${balance.total >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                 {balance.total >= 0 ? '+' : ''}{((balance.total / (totalIncome || 1)) * 100).toFixed(1)}%
               </span>
             </div>
-            <h3 className="text-sm text-gray-600 mb-1">Net Balance</h3>
-            <p className={`text-3xl font-bold bg-gradient-to-r ${balance.total >= 0 ? 'from-blue-600 to-purple-600' : 'from-red-600 to-pink-600'} bg-clip-text text-transparent`}>
+            <h3 className="text-xs sm:text-sm text-gray-600 mb-1">Net Balance</h3>
+            <p className={`text-2xl sm:text-3xl font-bold break-all bg-gradient-to-r ${balance.total >= 0 ? 'from-blue-600 to-purple-600' : 'from-red-600 to-pink-600'} bg-clip-text text-transparent`}>
               ₹{balance.total.toLocaleString()}
             </p>
           </div>
         </motion.div>
         
         {/* UPI & Cash Balance */}
-        <motion.div variants={item} className="relative overflow-hidden">
+        <motion.div variants={item} className="relative rounded-2xl col-span-2 md:col-span-1">
           <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/10 to-blue-500/5 rounded-2xl" />
-          <div className="relative p-6 backdrop-blur-sm bg-white/80 rounded-2xl border border-indigo-200/50 shadow-lg hover:shadow-xl transition-shadow">
+          <div className="relative h-full p-4 sm:p-6 backdrop-blur-sm bg-white/80 rounded-2xl border border-indigo-200/50 shadow-lg hover:shadow-xl transition-shadow">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -253,6 +248,16 @@ export function Dashboard() {
                 </div>
                 <span className="font-bold text-green-600">₹{balance.cash.toLocaleString()}</span>
               </div>
+              <div className="h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent" />
+              <Link to="/savings" className="flex items-center justify-between group">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 bg-purple-100 rounded-lg">
+                    <PiggyBank className="w-4 h-4 text-purple-600" />
+                  </div>
+                  <span className="text-sm text-gray-600 group-hover:text-purple-700">Savings</span>
+                </div>
+                <span className="font-bold text-purple-600">₹{toNum(stats?.total_saved).toLocaleString()}</span>
+              </Link>
             </div>
           </div>
         </motion.div>
@@ -260,27 +265,27 @@ export function Dashboard() {
       
       {/* Filters & Search */}
       <div className="space-y-4">
-        <div className="flex items-center gap-4 flex-wrap">
-          <div className="flex-1 min-w-[200px]">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
+          <div className="flex-1 min-w-0">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <Search className="absolute z-10 left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Search transactions..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 bg-white/80 backdrop-blur-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                className="w-full pl-10 pr-4 py-2.5 sm:py-3 bg-white/80 backdrop-blur-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
               />
             </div>
           </div>
           
-          <div className="flex items-center gap-2 flex-wrap">
-            <Filter className="w-5 h-5 text-gray-400" />
+          <div className="grid grid-cols-3 lg:flex lg:items-center gap-2">
+            <Filter className="hidden lg:block w-5 h-5 text-gray-400" />
             
             <select
               value={filterType}
               onChange={(e) => setFilterType(e.target.value as any)}
-              className="px-4 py-3 bg-white/80 backdrop-blur-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 cursor-pointer"
+              className="w-full min-w-0 lg:w-auto px-2 sm:px-4 py-2.5 sm:py-3 text-sm sm:text-base bg-white/80 backdrop-blur-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 cursor-pointer truncate"
             >
               <option value="all">All Types</option>
               {(filters?.transaction_types ?? []).map(([value, label]) => (
@@ -291,7 +296,7 @@ export function Dashboard() {
             <select
               value={filterMethod}
               onChange={(e) => setFilterMethod(e.target.value as any)}
-              className="px-4 py-3 bg-white/80 backdrop-blur-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 cursor-pointer"
+              className="w-full min-w-0 lg:w-auto px-2 sm:px-4 py-2.5 sm:py-3 text-sm sm:text-base bg-white/80 backdrop-blur-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 cursor-pointer truncate"
             >
               <option value="all">All Methods</option>
               {(filters?.money_types ?? []).map(([value, label]) => (
@@ -299,39 +304,63 @@ export function Dashboard() {
               ))}
             </select>
             
-            <select
-              value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              className="px-4 py-3 bg-white/80 backdrop-blur-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 cursor-pointer"
-            >
-              <option value="all">All Categories</option>
-              {(filters?.categories ?? []).map(cat => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
+            <div className="min-w-0 lg:w-48">
+              <CategoryDropdown
+                value={filterCategory}
+                onChange={setFilterCategory}
+                options={filters?.categories ?? []}
+                allOption={{ value: 'all', label: 'All Categories' }}
+                align="end"
+                minListWidth="18rem"
+                triggerClassName="min-w-0 px-2 sm:px-4 py-2.5 sm:py-3 text-sm sm:text-base bg-white/80 backdrop-blur-sm border border-gray-200 rounded-xl focus:outline-none"
+              />
+            </div>
           </div>
         </div>
       </div>
       
       {/* Transactions Table */}
-      <div className="bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200/50 bg-gradient-to-r from-blue-50/50 to-purple-50/50">
+      {/* At most one screen tall: shrinks to fit short pages; when longer, the list scrolls inside and the title and pager stay put. */}
+      <div className="flex flex-col max-h-[calc(100dvh-9.25rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] md:max-h-[calc(100dvh-6rem)] bg-white/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 shadow-lg overflow-hidden">
+        <div className="shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-b border-gray-200/50 bg-gradient-to-r from-blue-50/50 to-purple-50/50">
           <h2 className="font-bold text-lg">Recent Transactions</h2>
           <p className="text-sm text-gray-600">
             {txPage ? `${txPage.total_count} transaction${txPage.total_count !== 1 ? 's' : ''}` : 'Loading…'}
           </p>
         </div>
         
-        <div className="overflow-x-auto">
+        <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        {/* Phone: card list */}
+        <ul className="md:hidden divide-y divide-gray-200/50">
+          {transactions.length === 0 ? (
+            <li className="px-4 py-12 flex flex-col items-center gap-2 text-gray-400 text-center">
+              <Wallet className="w-12 h-12" />
+              <p>{txError ? txError : txLoading ? 'Loading transactions…' : 'No transactions found'}</p>
+            </li>
+          ) : (
+            transactions.map((transaction) => (
+              <MobileTxRow
+                key={`${rowKind(transaction)}-${transaction.id}`}
+                transaction={transaction}
+                onPin={handleTogglePin}
+                onConfirm={handleConfirmWhatIf}
+                onOpen={setSelected}
+              />
+            ))
+          )}
+        </ul>
+
+        {/* Tablet / desktop: table */}
+        <div className="hidden md:block">
           <table className="w-full">
-            <thead className="bg-gray-50/50">
+            <thead className="sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Method</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Amount</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
+                <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
+                <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
+                <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Method</th>
+                <th className="px-4 lg:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Amount</th>
+                <th className="px-4 lg:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200/50">
@@ -354,12 +383,13 @@ export function Dashboard() {
                       key={`${kind}-${transaction.id}`}
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
-                      className={`hover:bg-gray-50/50 transition-colors ${kind === 'whatif' ? 'bg-amber-50/60' : ''}`}
+                      onClick={() => setSelected(transaction)}
+                      className={`cursor-pointer hover:bg-purple-50/40 transition-colors ${selected && selected.id === transaction.id && rowKind(selected) === kind ? 'bg-purple-50 shadow-[inset_3px_0_0_#9333ea]' : kind === 'whatif' ? 'bg-amber-50/60' : ''}`}
                     >
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
+                      <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                         {format(new Date(transaction.date), 'MMM dd, yyyy')}
                       </td>
-                      <td className="px-6 py-4 text-sm text-gray-900">
+                      <td className="px-4 lg:px-6 py-4 text-sm text-gray-900">
                         <div className="flex items-center gap-2">
                           {transaction.is_pinned && <Pin className="w-3.5 h-3.5 text-purple-600 fill-current" />}
                           <span>{transaction.description || '—'}</span>
@@ -368,12 +398,12 @@ export function Dashboard() {
                           )}
                         </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-4 lg:px-6 py-4 whitespace-nowrap">
                         <span className="px-3 py-1 text-xs font-medium bg-gray-100 text-gray-700 rounded-full">
                           {transaction.category}
                         </span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-4 lg:px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
                           {type === 'SWITCH' ? (
                             <>
@@ -396,7 +426,7 @@ export function Dashboard() {
                           )}
                         </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right">
+                      <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-right">
                         <span className={`font-bold ${
                           type === 'INCOME' ? 'text-green-600' :
                           type === 'EXPENSE' ? 'text-red-600' :
@@ -410,7 +440,7 @@ export function Dashboard() {
                           ₹{amount.toLocaleString()}
                         </span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right">
+                      <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
                           {kind === 'whatif' && (
                             <button
@@ -430,13 +460,6 @@ export function Dashboard() {
                               <Pin className={`w-4 h-4 ${transaction.is_pinned ? 'fill-current' : ''}`} />
                             </button>
                           )}
-                          <button
-                            onClick={() => setPendingDelete(transaction)}
-                            className="p-2 rounded-lg hover:bg-red-100 text-gray-400 hover:text-red-600 transition-colors"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
                         </div>
                       </td>
                     </motion.tr>
@@ -446,29 +469,51 @@ export function Dashboard() {
             </tbody>
           </table>
         </div>
+        </div>
 
         {txPage && txPage.total_pages > 1 && (
-          <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200/50">
+          <div className="shrink-0 flex items-center gap-1 md:justify-between px-3 md:px-6 py-2 md:py-3 pr-24 md:pr-6 border-t border-gray-200/50 bg-white/90">
             <button
               onClick={() => setPage((p) => p - 1)}
               disabled={!txPage.has_previous}
-              className="flex items-center gap-1 px-3 py-2 rounded-lg text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              aria-label="Previous page"
+              className="flex items-center gap-1 p-2 md:px-3 rounded-lg text-sm font-medium text-gray-700 bg-gray-100 md:bg-transparent hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <ChevronLeft className="w-4 h-4" /> Previous
+              <ChevronLeft className="w-4 h-4" /> <span className="hidden md:inline">Previous</span>
             </button>
-            <span className="text-sm text-gray-600">
-              Page {txPage.page} of {txPage.total_pages}
+            <span className="px-2 text-sm text-gray-600 whitespace-nowrap">
+              Page <span className="font-semibold text-gray-900">{txPage.page}</span> of {txPage.total_pages}
             </span>
             <button
               onClick={() => setPage((p) => p + 1)}
               disabled={!txPage.has_next}
-              className="flex items-center gap-1 px-3 py-2 rounded-lg text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              aria-label="Next page"
+              className="flex items-center gap-1 p-2 md:px-3 rounded-lg text-sm font-medium text-gray-700 bg-gray-100 md:bg-transparent hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Next <ChevronRight className="w-4 h-4" />
+              <span className="hidden md:inline">Next</span> <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         )}
       </div>
+
+      <TransactionDetail
+        transaction={selected}
+        onClose={() => setSelected(null)}
+        onPin={handleTogglePin}
+        onConfirm={(t) => {
+          setSelected(null);
+          handleConfirmWhatIf(t);
+        }}
+        onDelete={(t) => {
+          setSelected(null);
+          setPendingDelete(t);
+        }}
+        onSaved={(t) => {
+          setSelected(t);
+          toast.success('Transaction updated');
+          afterWrite();
+        }}
+      />
 
       <AlertDialog open={!!pendingDelete} onOpenChange={(open) => !open && setPendingDelete(null)}>
         <AlertDialogContent className="bg-white">
@@ -489,5 +534,98 @@ export function Dashboard() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+const amountColor = (type: string) =>
+  type === 'INCOME' ? 'text-green-600' : type === 'EXPENSE' ? 'text-red-600' : type === 'SAVING' ? 'text-purple-600' : 'text-blue-600';
+
+const amountPrefix = (t: DashboardTx) =>
+  t.transaction_type === 'INCOME' ? '+' : t.transaction_type === 'EXPENSE' ? '-' : t.transaction_type === 'SWITCH' ? '↔' : t.savings_action === 'ADD' ? '' : '+';
+
+function methodLabel(t: DashboardTx) {
+  if (t.transaction_type === 'SWITCH') return t.switch_direction === 'UPI_TO_HAND' ? 'UPI → Cash' : 'Cash → UPI';
+  return t.money_type === 'UPI CASH' ? 'UPI' : 'Cash';
+}
+
+function MobileTxRow({
+  transaction: t,
+  onPin,
+  onConfirm,
+  onOpen,
+}: {
+  transaction: DashboardTx;
+  onPin: (t: DashboardTx) => void;
+  onConfirm: (t: DashboardTx) => void;
+  onOpen: (t: DashboardTx) => void;
+}) {
+  const kind = rowKind(t);
+  const type = t.transaction_type;
+  const MethodIcon = type === 'SWITCH' ? ArrowRightLeft : t.money_type === 'UPI CASH' ? CreditCard : Banknote;
+  const TypeIcon = type === 'INCOME' ? ArrowUpCircle : type === 'EXPENSE' ? ArrowDownCircle : type === 'SAVING' ? PiggyBank : ArrowRightLeft;
+  const iconBg =
+    type === 'INCOME' ? 'bg-green-100 text-green-600' :
+    type === 'EXPENSE' ? 'bg-red-100 text-red-600' :
+    type === 'SAVING' ? 'bg-purple-100 text-purple-600' :
+    'bg-blue-100 text-blue-600';
+
+  return (
+    <li
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(t)}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(t))}
+      className={`px-4 py-3 cursor-pointer active:bg-purple-50/60 transition-colors ${kind === 'whatif' ? 'bg-amber-50/60' : ''}`}
+    >
+      <div className="flex items-start gap-3">
+        <div className={`p-2 rounded-xl shrink-0 ${iconBg}`}>
+          <TypeIcon className="w-5 h-5" />
+        </div>
+        <div className="flex-1 min-w-0">
+          {/* Top line: description left, amount pinned to the right corner */}
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-medium text-gray-900 text-sm leading-snug truncate min-w-0">
+              {t.description || t.category || '—'}
+            </p>
+            <span className={`ml-auto font-bold text-sm whitespace-nowrap text-right ${amountColor(type)}`}>
+              {amountPrefix(t)}₹{toNum(t.amount).toLocaleString()}
+            </span>
+          </div>
+          {/* Bottom line: details left, pin / confirm on the right under the amount */}
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <div className="flex items-center gap-x-2 gap-y-1 flex-wrap text-xs text-gray-500 min-w-0">
+              <span>{format(new Date(t.date), 'MMM dd, yyyy')}</span>
+              <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full">{t.category}</span>
+              <span className="inline-flex items-center gap-1">
+                <MethodIcon className="w-3.5 h-3.5" /> {methodLabel(t)}
+              </span>
+              {kind === 'whatif' && (
+                <span className="px-2 py-0.5 text-[10px] font-semibold bg-amber-200 text-amber-800 rounded-full">WHAT-IF</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1 -mr-1.5 -mb-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+              {kind === 'whatif' && (
+                <button
+                  onClick={() => onConfirm(t)}
+                  className="p-1.5 rounded-lg text-green-600 active:bg-green-100"
+                  aria-label="Confirm as a real transaction"
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+              )}
+              {kind === 'ledger' && (
+                <button
+                  onClick={() => onPin(t)}
+                  className={`p-1.5 rounded-lg active:bg-purple-100 ${t.is_pinned ? 'text-purple-600' : 'text-gray-300'}`}
+                  aria-label={t.is_pinned ? 'Unpin' : 'Pin'}
+                >
+                  <Pin className={`w-4 h-4 ${t.is_pinned ? 'fill-current' : ''}`} />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
   );
 }
