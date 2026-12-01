@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { Search, X, MoreHorizontal, Mail, Ban, CircleCheck, ArrowUpDown, Users as UsersIcon, ChevronLeft, ChevronRight, Loader2, ShieldCheck, Trash2 } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router';
+import { Search, X, MoreHorizontal, Mail, Ban, CircleCheck, ArrowUpDown, Users as UsersIcon, ChevronLeft, ChevronRight, Loader2, ShieldCheck, ShieldOff, Trash2, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { api, errorMessage, AdminUserRow, AdminUserFilter, AdminUserSort } from '../../lib/api';
@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext';
 import { AdminCard, PageIntro, Avatar, healthStyles } from '../../components/admin/AdminUI';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../components/ui/dropdown-menu';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../components/ui/alert-dialog';
+import { formatINR } from '../../lib/money';
 
 const filters: { key: AdminUserFilter; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -26,7 +27,7 @@ const sorts: { key: AdminUserSort; label: string }[] = [
   { key: 'savings_rate', label: 'Savings rate (low first)' },
 ];
 
-const inr = (n: number) => `${n < 0 ? '-' : ''}₹${Math.abs(Math.round(n)).toLocaleString('en-IN')}`;
+const inr = (n: number) => formatINR(n);
 const ago = (iso: string | null) => (iso ? formatDistanceToNowStrict(new Date(iso), { addSuffix: true }) : 'Never');
 
 function HealthBar({ user }: { user: AdminUserRow }) {
@@ -81,6 +82,7 @@ export function AdminUsers() {
   const [pending, setPending] = useState<AdminUserRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null);
+  const [roleChange, setRoleChange] = useState<AdminUserRow | null>(null);
   const [confirmText, setConfirmText] = useState('');
 
   useEffect(() => {
@@ -112,6 +114,22 @@ export function AdminUsers() {
     }
   };
 
+  const confirmRole = async () => {
+    const u = roleChange;
+    if (!u) return;
+    setSaving(true);
+    try {
+      const res = await api.setAdminUserRole(u.id, !u.is_admin);
+      toast.success(res.message);
+      setRoleChange(null);
+      await reload();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const confirmDelete = async () => {
     const u = deleting;
     if (!u || confirmText.trim() !== u.username) return;
@@ -130,7 +148,9 @@ export function AdminUsers() {
   };
 
   const RowMenu = ({ user }: { user: AdminUserRow }) => {
-    const locked = user.is_admin || user.id === me?.id;
+    const isMe = user.id === me?.id;
+    // Admin accounts can't be suspended or deleted here; remove their admin access first.
+    const locked = user.is_admin || isMe;
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -138,7 +158,7 @@ export function AdminUsers() {
             <MoreHorizontal className="w-4 h-4" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48 bg-white">
+        <DropdownMenuContent align="end" className="w-52 bg-white">
           {user.email && (
             <DropdownMenuItem asChild>
               <a href={`mailto:${user.email}`}>
@@ -166,7 +186,16 @@ export function AdminUsers() {
               )}
             </>
           )}
-          {locked && !user.email && <p className="px-2 py-1.5 text-xs text-gray-400">No actions for admin accounts</p>}
+          {!isMe && (user.is_admin || user.is_active) && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setRoleChange(user)} className={user.is_admin ? 'text-amber-700' : 'text-purple-700'}>
+                {user.is_admin ? <ShieldOff className="w-4 h-4 mr-2" /> : <ShieldCheck className="w-4 h-4 mr-2" />}
+                {user.is_admin ? 'Remove admin access' : 'Make admin'}
+              </DropdownMenuItem>
+            </>
+          )}
+          {isMe && <p className="px-2 py-1.5 text-xs text-gray-400">This is you. Another admin can change your access.</p>}
         </DropdownMenuContent>
       </DropdownMenu>
     );
@@ -176,7 +205,14 @@ export function AdminUsers() {
 
   return (
     <div>
-      <PageIntro title="Users" subtitle={data ? `${data.counts.all.toLocaleString('en-IN')} registered accounts` : 'Loading…'} />
+      <PageIntro title="Users" subtitle={data ? `${data.counts.all.toLocaleString('en-IN')} registered accounts` : 'Loading…'}>
+        <Link
+          to="/admin/users/new"
+          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white text-sm font-semibold shadow-sm hover:shadow"
+        >
+          <UserPlus className="w-4 h-4" /> <span className="hidden sm:inline">Create user</span><span className="sm:hidden">New</span>
+        </Link>
+      </PageIntro>
 
       {/* Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center gap-3 mb-4">
@@ -399,6 +435,33 @@ export function AdminUsers() {
             >
               {saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
               Delete forever
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!roleChange} onOpenChange={(o) => !o && !saving && setRoleChange(null)}>
+        <AlertDialogContent className="bg-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{roleChange?.is_admin ? `Remove admin access from ${roleChange?.name}?` : `Make ${roleChange?.name} an admin?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {roleChange?.is_admin
+                ? 'They keep their account and data but can no longer open the admin panel.'
+                : 'They get full superuser access: they can see every user, suspend and delete accounts, restore trash, create users and make other admins. Only give this to people you trust.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                confirmRole();
+              }}
+              disabled={saving}
+              className={roleChange?.is_admin ? 'bg-amber-600 hover:bg-amber-700 text-white' : 'bg-purple-600 hover:bg-purple-700 text-white'}
+            >
+              {saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
+              {roleChange?.is_admin ? 'Remove admin access' : 'Make admin'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

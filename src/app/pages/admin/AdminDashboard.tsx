@@ -8,9 +8,10 @@ import {
 import { AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { api, AdminKpi, AdminOverview, AdminHealth } from '../../lib/api';
 import { useApi } from '../../lib/useApi';
-import { compactINR, chartMargin, gridProps, xAxisProps, yAxisProps, tooltipProps } from '../../lib/chart';
+import { chartMargin, gridProps, xAxisProps, yAxisProps, tooltipProps } from '../../lib/chart';
 import { ChartLegend, useHiddenSeries } from '../../components/ChartLegend';
 import { AdminCard, CardHeader, PageIntro, Avatar, healthStyles } from '../../components/admin/AdminUI';
+import { formatINR } from '../../lib/money';
 
 type KpiKey = keyof AdminOverview['kpis'];
 
@@ -48,7 +49,7 @@ function KpiCard({ k, kpi, trend, index }: { k: KpiKey; kpi: AdminKpi; trend: nu
         </div>
         <p className="mt-3 text-xs sm:text-sm text-gray-500">{meta.label}</p>
         <p className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
-          {meta.inr ? compactINR(kpi.value) : kpi.value.toLocaleString('en-IN')}
+          {meta.inr ? formatINR(kpi.value) : kpi.value.toLocaleString('en-IN')}
         </p>
         <div className="h-10 -mx-1 mt-2">
           <ResponsiveContainer width="100%" height="100%">
@@ -269,7 +270,7 @@ export function AdminDashboard() {
                     </div>
                     <p className="min-w-0 flex-1 text-sm text-gray-700 leading-snug">
                       <span className="font-medium text-gray-900">{a.user}</span> {a.text}
-                      {a.amount != null && <span className="font-semibold text-gray-900"> · ₹{a.amount.toLocaleString('en-IN')}</span>}
+                      {a.amount != null && <span className="font-semibold text-gray-900"> · {formatINR(a.amount)}</span>}
                     </p>
                     <span className="text-xs text-gray-400 whitespace-nowrap">{formatDistanceToNowStrict(new Date(a.at), { addSuffix: true })}</span>
                   </li>

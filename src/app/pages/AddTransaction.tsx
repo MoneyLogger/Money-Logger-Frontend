@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { api, errorMessage, todayISO } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { CategoryDropdown } from '../components/CategoryDropdown';
+import { formatINR, parseAmountInput } from '../lib/money';
 
 const FALLBACK_CATEGORIES = ['Food', 'Snacks', 'Salary', 'Family', 'Friend', 'Rent', 'Travels', 'Home Things', 'Loan', 'Purchasing', 'Cashback', 'Others'];
 
@@ -32,9 +33,10 @@ export function AddTransaction() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const amountNum = parseFloat(amount);
-    if (!amountNum || amountNum <= 0) {
-      toast.error('Please enter a valid amount');
+    // Exact amount as typed (up to 2 decimals), sent as a string so no paisa is lost.
+    const exactAmount = parseAmountInput(amount);
+    if (!exactAmount) {
+      toast.error('Enter an amount greater than 0, with at most 2 decimals');
       return;
     }
 
@@ -56,24 +58,26 @@ export function AddTransaction() {
           ? {
               transaction_type: 'SWITCH',
               switch_direction: fromMethod === 'upi' ? 'UPI_TO_HAND' : 'HAND_TO_UPI',
-              amount: amountNum,
+              amount: exactAmount,
               date,
               description: description.trim(),
             }
           : {
               transaction_type: type === 'income' ? 'INCOME' : 'EXPENSE',
               money_type: toMoneyType(paymentMethod),
-              amount: amountNum,
+              amount: exactAmount,
               category: finalCategory,
               description: description.trim(),
               date,
             },
       );
 
-      if (result.whatif) {
+      if (result.queued) {
+        toast.info(`${formatINR(exactAmount)} saved on this device. It will sync automatically when you're back online.`);
+      } else if (result.whatif) {
         toast.success('What-If transaction created (simulated, not saved for real)');
       } else if (type === 'switch') {
-        toast.success(`Transferred ₹${amountNum} from ${fromMethod === 'upi' ? 'UPI' : 'cash'} to ${toMethod === 'upi' ? 'UPI' : 'cash'}`);
+        toast.success(`Transferred ${formatINR(exactAmount)} from ${fromMethod === 'upi' ? 'UPI' : 'cash'} to ${toMethod === 'upi' ? 'UPI' : 'cash'}`);
       } else {
         toast.success(`${type === 'income' ? 'Income' : 'Expense'} added successfully`);
       }
@@ -197,8 +201,8 @@ export function AddTransaction() {
                       onChange={(e) => { const m = e.target.value as PaymentMethod; setFromMethod(m); setToMethod(m === 'upi' ? 'cash' : 'upi'); }}
                       className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                     >
-                      <option value="upi">UPI Cash (₹{balance.upi.toLocaleString()})</option>
-                      <option value="cash">Hand Cash (₹{balance.cash.toLocaleString()})</option>
+                      <option value="upi">UPI Cash ({formatINR(balance.upi)})</option>
+                      <option value="cash">Hand Cash ({formatINR(balance.cash)})</option>
                     </select>
                   </div>
                   
@@ -211,14 +215,14 @@ export function AddTransaction() {
                       onChange={(e) => { const m = e.target.value as PaymentMethod; setToMethod(m); setFromMethod(m === 'upi' ? 'cash' : 'upi'); }}
                       className="w-full px-4 py-3 bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                     >
-                      <option value="upi">UPI Cash (₹{balance.upi.toLocaleString()})</option>
-                      <option value="cash">Hand Cash (₹{balance.cash.toLocaleString()})</option>
+                      <option value="upi">UPI Cash ({formatINR(balance.upi)})</option>
+                      <option value="cash">Hand Cash ({formatINR(balance.cash)})</option>
                     </select>
                   </div>
                 </div>
                 
                 <div className="text-sm text-gray-600 text-center">
-                  Available balance: ₹{(fromMethod === 'upi' ? balance.upi : balance.cash).toLocaleString()}
+                  Available balance: {formatINR((fromMethod === 'upi' ? balance.upi : balance.cash))}
                 </div>
               </div>
             </div>
@@ -268,7 +272,7 @@ export function AddTransaction() {
                     }`}>
                       UPI Cash
                     </span>
-                    <span className="text-xs text-gray-500">₹{balance.upi.toLocaleString()}</span>
+                    <span className="text-xs text-gray-500">{formatINR(balance.upi)}</span>
                   </button>
                   
                   <button
@@ -288,7 +292,7 @@ export function AddTransaction() {
                     }`}>
                       Hand Cash
                     </span>
-                    <span className="text-xs text-gray-500">₹{balance.cash.toLocaleString()}</span>
+                    <span className="text-xs text-gray-500">{formatINR(balance.cash)}</span>
                   </button>
                 </div>
               </div>

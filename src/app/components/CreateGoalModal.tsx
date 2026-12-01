@@ -7,6 +7,7 @@ import { Label } from './ui/label';
 import { Button } from './ui/button';
 import { toast } from 'sonner';
 import { errorMessage, todayISO } from '../lib/api';
+import { formatINR } from '../lib/money';
 
 interface CreateGoalModalProps {
   isOpen: boolean;
@@ -168,7 +169,7 @@ export function CreateGoalModal({ isOpen, onClose }: CreateGoalModalProps) {
                 <div>
                   <p className="font-bold text-xl text-gray-900">{title}</p>
                   <p className="text-lg text-purple-600">
-                    Target: ₹{Number(targetAmount).toLocaleString()}
+                    Target: {formatINR(Number(targetAmount))}
                   </p>
                 </div>
               </div>

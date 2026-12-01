@@ -9,7 +9,7 @@ from the running backend. Long arrays are shortened with `"…"` and JWTs with
 
 ## Contents
 
-1. [Basics](#1-basics): base URL, auth, data formats, pagination, errors, rate limits
+1. [Basics](#1-basics): base URL, auth, data formats, idempotent creates, pagination, errors, rate limits
 2. [Which endpoint for which screen](#2-which-endpoint-for-which-screen)
 3. [Enums](#3-enums)
 4. [Auth](#4-auth)
@@ -96,17 +96,58 @@ api.interceptors.response.use(undefined, async (error) => {
 | Kind | Format | Example | Notes |
 |---|---|---|---|
 | Money in records | **string** with 2 decimals | `"1200.50"` | Model fields (transactions, budgets, goals). Parse with `Number()` |
-| Money in computed stats | number | `36700.0` | Balances, analytics, survival, savings stats |
+| Money in computed stats | number, exact to 2 decimals | `36700.5` | Balances, analytics, survival, budgets, savings stats |
 | Money you send | number or string | `1200.5` or `"1200.50"` | Must be > 0 |
 | Date | `YYYY-MM-DD` | `"2026-10-04"` | |
 | Timestamp | ISO 8601, UTC | `"2026-10-04T06:21:43.971476Z"` | |
 | IDs | integer | `42` | |
+| `client_id` | UUID string | `"3f1c…-…"` | Optional, on four create endpoints. See [Idempotent creates](#idempotent-creates-offline-sync) |
 
 Some dashboard fields are strings and some are numbers. For example, `/api/stats/` returns
 `total_income: "50000.00"` but `upi_balance: 36700.0`. Wrap money values in `Number()` before doing maths.
 
+**Money is exact to the paisa.** Stored amounts are 2-decimal strings. Computed
+values are JSON numbers with at most 2 decimals: balances, sums, chart series,
+budget spent/remaining, savings stats, and also averages and projections such as
+`avg_daily_spend`. The server adds them up in decimal arithmetic, so ₹0.10 + ₹0.20
+is `0.3`, never `0.30000000000000004`. Nothing is rounded to whole rupees. Only
+derived values that really have more decimals, such as an average of ₹100 over 3
+days, are rounded half-up to 2 decimals (`33.33`). A balance of exactly `0.15` can
+be spent with an expense of `0.15`.
+
 Messages such as `warning_message` and `insights[].message` are ready to show
 as-is. They contain emoji and the `₹` sign.
+
+### Idempotent creates (offline sync)
+
+Four create endpoints accept an optional **`client_id`**: a UUID the app
+generates once per entry (`crypto.randomUUID()`) and sends again on every retry:
+
+| Endpoint | Creates |
+|---|---|
+| `POST /ledger/api/transactions/` | transaction (or a What-If simulation) |
+| `POST /savings/api/goals/<id>/add/` | savings deposit |
+| `POST /savings/api/goals/<id>/withdraw/` | savings withdrawal |
+| `POST /notes/api/notes/` | note |
+
+If the user already has an entry with that `client_id`, nothing new is created. The
+response is **200** (not 201) with the same body a successful create returns, built
+from the stored entry. Balance checks are skipped, so a replay can't fail with
+"Insufficient balance" because of the entry itself.
+
+- Use it to replay an offline queue, or to retry a request that timed out: the
+  server may already have saved it.
+- It also covers entries deleted since then. A replay of a deleted entry returns it
+  (`is_active: false` for transactions and notes) and does **not** bring it back.
+  For a savings add/withdraw, `goal` shows the goal as it is now.
+- If a What-If simulation was confirmed, a replay returns the real transaction
+  that replaced it. Simulations cleared by turning What-If mode off are gone, so a
+  replay of one creates the entry again.
+- A `client_id` is unique **per user**. Two users can send the same UUID.
+- If it isn't a valid UUID, you get **400** `{"client_id": ["Must be a valid UUID."]}`.
+- Without `client_id`, nothing changes: each request creates a new entry.
+- Stored entries return their `client_id` (or `null`) in transaction, What-If,
+  savings-entry and note objects. It is read-only and can't be changed later.
 
 ### Pagination
 
@@ -414,16 +455,16 @@ All endpoints in this section require a token.
   },
   "stats": {
     "has_data": true, "tx_count": 3,
-    "total_income": 50000, "total_expense": 13300,
-    "avg_month_income": 50000, "avg_month_expense": 13300, "avg_day_expense": 13300,
-    "highest_day_amount": 13300, "highest_day_date": "2026-10-04",
-    "lowest_day_amount": 13300, "lowest_day_date": "2026-10-04",
-    "top_category": "Purchasing", "top_category_amount": 12000,
-    "top_categories": [{ "category": "Purchasing", "amount": 12000 }, { "category": "Food", "amount": 1300 }]
+    "total_income": 50000.0, "total_expense": 13300.5,
+    "avg_month_income": 50000.0, "avg_month_expense": 13300.5, "avg_day_expense": 13300.5,
+    "highest_day_amount": 13300.5, "highest_day_date": "2026-10-04",
+    "lowest_day_amount": 13300.5, "lowest_day_date": "2026-10-04",
+    "top_category": "Purchasing", "top_category_amount": 12000.0,
+    "top_categories": [{ "category": "Purchasing", "amount": 12000.0 }, { "category": "Food", "amount": 1300.5 }]
   }
 }
 ```
-Stats are whole rupees (integers) and cover up to 5 `top_categories`.
+Stats are numbers exact to the paisa (up to 2 decimals, never rounded to whole rupees) and cover up to 5 `top_categories`.
 
 ### Update profile
 
@@ -637,7 +678,8 @@ All endpoints in this section require a token. Use these for ledger CRUD. The da
   "created_at": "2026-10-04T06:21:43.978475Z",
   "is_active": true,
   "is_pinned": true,
-  "savings_goal_id": null
+  "savings_goal_id": null,
+  "client_id": "3f1c2a9e-8d4b-4c7a-9a51-0e6f2b7d5c11"
 }
 ```
 
@@ -689,11 +731,16 @@ Every row has `is_whatif`, and the response has a top-level `whatif` flag.
 | `money_type` | no | Default `HAND CASH` (ignored for `SWITCH`) |
 | `switch_direction` | `SWITCH` only | |
 | `description` | no | max 200 chars |
+| `client_id` | no | UUID for safe retries. See [Idempotent creates](#idempotent-creates-offline-sync) |
 
 **201** returns the transaction object. In What-If mode it returns a different shape, and nothing real is saved:
 ```json
 { "message": "What-If transaction created.", "whatif": true, "transaction": { "id": 1, "…": "…" } }
 ```
+
+**200** (replay): if `client_id` matches an entry you already created, you get that
+entry back in the same shape and nothing is created or re-checked. That is the
+transaction object, or the What-If shape above if the entry is still a simulation.
 
 **400 errors:**
 - `{"error": "Insufficient UPI balance. Available: ₹48700.00"}`. An expense
@@ -747,6 +794,8 @@ edited amount may use.
 ### Activity log
 
 `GET /ledger/api/activity-log/`. Pagination style **A** (default 50 per page), newest first.
+Optional `?action=EDIT` or `?action=DELETE` filters the list. The response also has
+`"counts": {"all": 5, "edit": 3, "delete": 2}` (always for everything, whatever the filter).
 
 ```json
 {
@@ -801,7 +850,7 @@ Simulated transaction object:
 {
   "id": 1, "transaction_type": "EXPENSE", "money_type": "UPI CASH", "switch_direction": null,
   "amount": "15000.00", "category": "Purchasing", "description": "New phone?",
-  "date": "2026-10-04", "created_at": "2026-10-04T06:21:44.025355Z"
+  "date": "2026-10-04", "created_at": "2026-10-04T06:21:44.025355Z", "client_id": null
 }
 ```
 
@@ -932,13 +981,21 @@ only through add and withdraw.
 ```json
 { "amount": 5000, "source": "UPI CASH", "note": "First deposit", "date": "2026-10-04" }
 ```
-`note` (max 255 chars) and `date` (default today) are optional.
+`note` (max 255 chars), `date` (default today) and `client_id` (UUID, see
+[Idempotent creates](#idempotent-creates-offline-sync)) are optional.
 
 **200**:
 ```json
 { "success": true, "message": "₹5000.00 added to New Laptop.", "goal": { "…": "updated goal" } }
 ```
 **400**: `{"error": "Insufficient UPI CASH balance. Available: ₹31700.00"}`
+
+**200** (replay): if `client_id` matches an add or withdrawal you already made,
+nothing is added again. The body is the same shape, built from the stored entry, and
+`goal` is the goal as it is now:
+```json
+{ "success": true, "message": "₹5000.00 added to New Laptop.", "goal": { "…": "current goal" } }
+```
 
 ### Withdraw
 
@@ -947,8 +1004,28 @@ only through add and withdraw.
 ```json
 { "amount": 1000, "source": "UPI CASH", "spent_on": "Medical", "note": "Doctor", "date": "2026-10-04" }
 ```
-`spent_on`, `note` and `date` are optional. **200** has the same shape as add.
+`spent_on`, `note`, `date` and `client_id` are optional. **200** has the same shape as add,
+and a replay of a known `client_id` works the same way
+(`"message": "₹1000.00 withdrawn from New Laptop."`).
 **400**: `{"error": "Insufficient saved amount. Available: ₹4000.00"}`
+
+### Close / reopen a goal
+
+A closed goal is **view only**, whatever its status (active or completed). Its saved
+amount stays in the goal and still counts in totals.
+
+| Method | Path | Response |
+|---|---|---|
+| POST | `/savings/api/goals/<id>/close/` | `{"success": true, "message": "New Laptop is closed. Its savings and history are kept, read-only.", "goal": {…, "is_closed": true, "closed_at": "2026-12-01T10:00:00Z"}}` |
+| POST | `/savings/api/goals/<id>/reopen/` | `{"success": true, "message": "New Laptop is open again.", "goal": {…, "is_closed": false, "closed_at": null}}` |
+
+Both are safe to repeat. Goal objects include `is_closed` and `closed_at`, and
+`/savings/api/stats/` includes `closed_goals` (closed goals are not counted in `active_goals`).
+
+While a goal is closed, these return **400** `{"error": "This savings goal is closed. Reopen it to make changes.", "code": "goal_closed"}`:
+add, withdraw, `PATCH`/`DELETE` of its entries, `PATCH`/`PUT`/`DELETE` of the goal, and deleting a
+legacy savings-linked ledger transaction of that goal. Viewing the goal and its entries still works.
+A replay of an add/withdraw made *before* closing (same `client_id`) still returns its normal **200**.
 
 ### Goal entries
 
@@ -960,7 +1037,8 @@ only through add and withdraw.
   "count": 2, "next": null, "previous": null,
   "results": [
     { "id": 2, "transaction_type": "WITHDRAW", "source": "UPI CASH", "amount": "1000.00",
-      "note": "Doctor", "spent_on": "Medical", "date": "2026-10-04", "created_at": "2026-10-04T06:21:44.342663Z" },
+      "note": "Doctor", "spent_on": "Medical", "date": "2026-10-04", "created_at": "2026-10-04T06:21:44.342663Z",
+      "client_id": null },
     { "id": 1, "transaction_type": "ADD", "source": "UPI CASH", "amount": "5000.00",
       "note": "First deposit", "spent_on": "", "date": "2026-10-04", "created_at": "2026-10-04T06:21:44.334658Z" }
   ]
@@ -1061,7 +1139,12 @@ you can use it for the tab badges.
 | POST | `/notes/api/notes/<id>/toggle-archive/` | — | `{"is_archived": true}` |
 
 On create, `title` (max 200 chars) and `date` are required. Defaults are
-`color: "blue"`, `category: "ideas"` and `priority: "med"`.
+`color: "blue"`, `category: "ideas"` and `priority: "med"`. Notes include
+`client_id` (read-only, `null` if none was sent).
+
+Send an optional `client_id` (UUID) on create to make retries safe. If a note with
+that `client_id` already exists, even a deleted one, you get **200** with that
+note and nothing new is created. See [Idempotent creates](#idempotent-creates-offline-sync).
 
 Archiving sets `category` to `archived`. **Un-archiving always sets it back to
 `ideas`**, so the original category is lost. If you need to restore it, use
@@ -1170,6 +1253,36 @@ Unknown `filter`/`sort` returns **400**.
 A suspended user's tokens stop working at once and they cannot log in.
 **400** for your own account, for other superusers, or when `is_active` isn't a boolean; **404** for an unknown id.
 
+### Make admin / remove admin access
+
+`POST /api/admin/users/<id>/admin/` with `{"is_admin": true}` (or `false`)
+
+→ `{"success": true, "is_admin": true, "message": "priya is now an admin.", "user": {…user row}}`
+
+Sets Django's `is_superuser` and `is_staff`. The user gets full admin-panel access at once
+(`is_admin` in their profile). **400** for your own account (so there is always an admin),
+when making a suspended account an admin, or when `is_admin` isn't a boolean; **404** for an unknown id.
+Admins can't be suspended or deleted: remove their admin access first.
+
+### Create a user
+
+`POST /api/admin/users/`
+
+```json
+{ "username": "priya_s", "email": "priya@example.com", "password": "Sunflower#2026",
+  "first_name": "Priya", "last_name": "S", "is_admin": false, "require_verification": false }
+```
+
+`first_name`, `last_name`, `is_admin` and `require_verification` are optional. **201**:
+`{"success": true, "message": "priya_s was created and can sign in now.", "user": {…user row}}`.
+
+- `require_verification: false` (default): the account is active and verified, no email step.
+- `require_verification: true`: the account starts unverified; at the first sign-in the usual
+  `email_not_verified` flow sends a 6-digit code.
+
+**400** with field errors, e.g. `{"email": ["An account with this email already exists."]}`,
+`{"username": ["This username is already taken."]}`, `{"password": ["This password is too common."]}`.
+
 ---
 
 ## 14. Endpoints to avoid
@@ -1181,6 +1294,3 @@ These exist for the old server-rendered pages. Use the replacement instead.
 | `POST /api/budgets/update-amount/` | `PATCH /api/budgets/<id>/` |
 | `POST /api/budgets/delete/` | `DELETE /api/budgets/<id>/` |
 | `/ledger/api/budgets/…` | `/api/budgets/…` (same budgets; the `/api/` list adds status, totals and month navigation) |
-| `/api/whatif/toggle/`, `/api/whatif-toggle/`, `/api/whatif/<id>/confirm/` | `/ledger/api/whatif/…` (identical behaviour, aliases) |
-| `/export/`, `/ledger/export/` | `/api/export/`, `/ledger/api/export/` (the old paths need a session cookie) |
-| Any path without `/api/` (`/dashboard/`, `/accounts/login/`, …) | These are HTML pages |

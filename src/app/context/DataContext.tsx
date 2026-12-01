@@ -1,9 +1,10 @@
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { useAuth } from './AuthContext';
 import {
   api,
   toNum,
   todayISO,
+  isNetworkError,
   ApiGoal,
   ApiNote,
   ApiNotePriority,
@@ -11,6 +12,23 @@ import {
   MoneyType,
   TxInput,
 } from '../lib/api';
+import {
+  bindOutbox,
+  discardEntry,
+  enqueue,
+  newClientId,
+  NewEntry,
+  NoteBody,
+  OutboxEntry,
+  OutboxStatus,
+  onOutboxSynced,
+  pendingEffects,
+  PendingEffects,
+  startOutboxSync,
+  updateEntryBody,
+  useOutbox,
+} from '../lib/outbox';
+import { addMoney, formatINR, toPaise } from '../lib/money';
 
 export type TransactionType = 'income' | 'expense' | 'switch';
 export type PaymentMethod = 'upi' | 'cash';
@@ -33,7 +51,13 @@ export interface Note {
   reminderDate?: string;
   createdAt: string;
   rotation: number; // For realistic rotation effect
+  /** Made offline and not on the server yet (id is "pending:<uuid>"). */
+  pendingSync?: OutboxStatus;
+  syncError?: string;
 }
+
+const PENDING_NOTE = 'pending:';
+export const isPendingNoteId = (id: string) => id.startsWith(PENDING_NOTE);
 
 export type NoteInput = Omit<Note, 'id' | 'createdAt' | 'rotation'>;
 
@@ -49,6 +73,9 @@ export interface SavingsGoal {
   progress: number;
   deadline: string | null;
   status: GoalStatus;
+  /** Closed: view only (no add/withdraw, no editing history) until reopened. */
+  isClosed: boolean;
+  closedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -63,6 +90,7 @@ export interface SavingsStats {
   savingHealthScore: number;
   activeGoals: number;
   completedGoals: number;
+  closedGoals: number;
   totalGoals: number;
 }
 
@@ -82,6 +110,7 @@ const EMPTY_STATS: SavingsStats = {
   savingHealthScore: 0,
   activeGoals: 0,
   completedGoals: 0,
+  closedGoals: 0,
   totalGoals: 0,
 };
 
@@ -117,6 +146,32 @@ function noteToApi(n: Partial<NoteInput>): Partial<ApiNote> {
   return body;
 }
 
+function pendingNote(e: OutboxEntry & { kind: 'note' }): Note {
+  const b = e.body;
+  return {
+    id: PENDING_NOTE + e.id,
+    title: b.title,
+    content: b.content ?? '',
+    color: (b.color ?? 'yellow') as NoteColor,
+    category: (b.category ?? 'ideas') as NoteCategory,
+    priority: priorityFromApi[(b.priority ?? 'med') as ApiNotePriority] ?? 'medium',
+    isPinned: !!b.pin,
+    reminderDate: b.date || undefined,
+    createdAt: e.createdAt,
+    rotation: 0,
+    pendingSync: e.status,
+    syncError: e.error,
+  };
+}
+
+/** Result of a write: sent now, or saved on this device to sync later. */
+export interface WriteResult {
+  queued: boolean;
+  message: string;
+}
+
+const QUEUED_MESSAGE = "You're offline, so this is saved on this device. It will sync automatically.";
+
 function mapGoal(g: ApiGoal): SavingsGoal {
   return {
     id: String(g.id),
@@ -128,6 +183,8 @@ function mapGoal(g: ApiGoal): SavingsGoal {
     progress: g.progress,
     deadline: g.deadline,
     status: g.status.toLowerCase() as GoalStatus,
+    isClosed: !!g.is_closed,
+    closedAt: g.closed_at ?? null,
     createdAt: g.created_at,
     updatedAt: g.updated_at,
   };
@@ -144,6 +201,7 @@ function mapSavingsStats(s: ApiSavingsStats): SavingsStats {
     savingHealthScore: s.saving_health_score,
     activeGoals: s.active_goals,
     completedGoals: s.completed_goals,
+    closedGoals: s.closed_goals ?? 0,
     totalGoals: s.total_goals,
   };
 }
@@ -159,17 +217,21 @@ interface DataContextType {
   notes: Note[];
   savingsGoals: SavingsGoal[];
   savingsStats: SavingsStats;
+  /** Entries saved on this device that haven't reached the server yet. */
+  pendingEntries: OutboxEntry[];
+  /** How those entries change the totals (already included in balances/goals). */
+  pendingTotals: PendingEffects;
 
   refreshAll: () => Promise<void>;
   refreshBalances: () => Promise<void>;
   refreshNotes: () => Promise<void>;
   refreshSavings: () => Promise<void>;
 
-  addTransaction: (tx: TxInput) => Promise<{ whatif: boolean }>;
+  addTransaction: (tx: TxInput) => Promise<{ whatif: boolean; queued: boolean }>;
   setWhatIf: (enabled: boolean) => Promise<void>;
   markChanged: () => void;
 
-  addNote: (note: NoteInput) => Promise<void>;
+  addNote: (note: NoteInput) => Promise<WriteResult>;
   updateNote: (id: string, note: Partial<NoteInput>) => Promise<void>;
   deleteNote: (id: string) => Promise<void>;
   toggleNotePin: (id: string) => Promise<boolean>;
@@ -178,23 +240,68 @@ interface DataContextType {
   addSavingsGoal: (goal: { title: string; emoji: string; targetAmount: number; deadline?: string; description?: string }) => Promise<void>;
   updateSavingsGoal: (id: string, patch: Partial<{ title: string; emoji: string; targetAmount: number; deadline: string; description: string; status: GoalStatus }>) => Promise<void>;
   deleteSavingsGoal: (id: string) => Promise<void>;
-  addToSavings: (tx: { goalId: string; amount: number; source: PaymentMethod; note?: string; date?: string }) => Promise<string>;
-  withdrawFromSavings: (tx: { goalId: string; amount: number; source: PaymentMethod; spentOn?: string; note?: string; date?: string }) => Promise<string>;
+  /** Close (view only) or reopen a goal. Needs the server, so it is not queued offline. */
+  closeSavingsGoal: (id: string) => Promise<string>;
+  reopenSavingsGoal: (id: string) => Promise<string>;
+  addToSavings: (tx: { goalId: string; amount: number | string; source: PaymentMethod; note?: string; date?: string }) => Promise<WriteResult>;
+  withdrawFromSavings: (tx: { goalId: string; amount: number | string; source: PaymentMethod; spentOn?: string; note?: string; date?: string }) => Promise<WriteResult>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
-  const [balances, setBalances] = useState<Balances>({ upi: 0, cash: 0, spendable: 0 });
+  const [serverBalances, setBalances] = useState<Balances>({ upi: 0, cash: 0, spendable: 0 });
   const [whatIf, setWhatIfState] = useState(false);
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [savingsGoals, setSavingsGoals] = useState<SavingsGoal[]>([]);
-  const [savingsStats, setSavingsStats] = useState<SavingsStats>(EMPTY_STATS);
+  const [serverNotes, setNotes] = useState<Note[]>([]);
+  const [serverGoals, setSavingsGoals] = useState<SavingsGoal[]>([]);
+  const [serverStats, setSavingsStats] = useState<SavingsStats>(EMPTY_STATS);
+  const outbox = useOutbox();
 
   const markChanged = useCallback(() => setDataVersion((v) => v + 1), []);
+
+  useEffect(() => {
+    startOutboxSync();
+  }, []);
+
+  // Each account has its own queue on a shared device.
+  useEffect(() => {
+    bindOutbox(isAuthenticated ? user?.id : null);
+  }, [isAuthenticated, user?.id]);
+
+  // ----- Server numbers + entries still waiting to sync = what the user sees -----
+
+  const pendingTotals = useMemo(() => pendingEffects(outbox.entries), [outbox.entries]);
+
+  const balances = useMemo<Balances>(() => {
+    const upi = addMoney(serverBalances.upi, pendingTotals.upi);
+    const cash = addMoney(serverBalances.cash, pendingTotals.cash);
+    return { upi, cash, spendable: addMoney(upi, cash) };
+  }, [serverBalances, pendingTotals]);
+
+  const savingsGoals = useMemo(
+    () =>
+      serverGoals.map((g) => {
+        const delta = pendingTotals.goals[Number(g.id)];
+        if (!delta) return g;
+        const currentAmount = addMoney(g.currentAmount, delta);
+        const progress = g.targetAmount > 0 ? Math.min(100, (currentAmount / g.targetAmount) * 100) : g.progress;
+        return { ...g, currentAmount, progress };
+      }),
+    [serverGoals, pendingTotals],
+  );
+
+  const savingsStats = useMemo(
+    () => (pendingTotals.saved ? { ...serverStats, totalSaved: addMoney(serverStats.totalSaved, pendingTotals.saved) } : serverStats),
+    [serverStats, pendingTotals],
+  );
+
+  const notes = useMemo(() => {
+    const queued = outbox.entries.filter((e): e is OutboxEntry & { kind: 'note' } => e.kind === 'note').map(pendingNote);
+    return queued.length ? [...queued.reverse(), ...serverNotes] : serverNotes;
+  }, [outbox.entries, serverNotes]);
 
   const refreshBalances = useCallback(async () => {
     const b = await api.getBalances();
@@ -234,13 +341,62 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   }, [isAuthenticated, refreshAll]);
 
+  // Queued entries reached the server, or the connection came back: show fresh numbers.
+  useEffect(() => {
+    const reload = () => {
+      if (!isAuthenticated) return;
+      refreshAll().catch(() => {});
+      markChanged();
+    };
+    const off = onOutboxSynced(reload);
+    window.addEventListener('online', reload);
+    return () => {
+      off();
+      window.removeEventListener('online', reload);
+    };
+  }, [isAuthenticated, refreshAll, markChanged]);
+
+  // ----- Offline-aware writes -----
+
+  /**
+   * Sends a new entry now; if the server can't be reached (offline / too slow),
+   * saves it on this device instead. The same client_id is used for both, so a
+   * first attempt that did reach the server is not saved twice when replayed.
+   */
+  const sendOrQueue = async <T,>(entry: NewEntry, send: (clientId: string) => Promise<T>): Promise<{ queued: true } | { queued: false; result: T }> => {
+    const clientId = newClientId();
+    if (navigator.onLine) {
+      try {
+        return { queued: false, result: await send(clientId) };
+      } catch (err) {
+        if (!isNetworkError(err)) throw err;
+      }
+    }
+    enqueue(entry, clientId);
+    return { queued: true };
+  };
+
+  /** Offline we can't ask the server, so check the balance the user can see (same rule as the backend). */
+  const ensureFunds = (source: MoneyType, amount: number | string) => {
+    const available = source === 'UPI CASH' ? balances.upi : balances.cash;
+    if (toPaise(amount) > toPaise(available)) {
+      throw new Error(`Insufficient ${source === 'UPI CASH' ? 'UPI' : 'Hand Cash'} balance. Available: ${formatINR(available)}`);
+    }
+  };
+
   // ----- Transactions -----
 
   const addTransaction = async (tx: TxInput) => {
-    const res = await api.createTransaction(tx);
-    await refreshBalances();
+    const offline = !navigator.onLine;
+    if (offline && !whatIf) {
+      if (tx.transaction_type === 'EXPENSE') ensureFunds(tx.money_type ?? 'HAND CASH', tx.amount);
+      if (tx.transaction_type === 'SWITCH') ensureFunds(tx.switch_direction === 'UPI_TO_HAND' ? 'UPI CASH' : 'HAND CASH', tx.amount);
+    }
+    const res = await sendOrQueue({ kind: 'transaction', body: tx }, (client_id) => api.createTransaction({ ...tx, client_id }));
+    if (res.queued) return { whatif: whatIf, queued: true };
+    await refreshBalances().catch(() => {});
     markChanged();
-    return { whatif: !!res?.whatif };
+    return { whatif: !!res.result?.whatif, queued: false };
   };
 
   const setWhatIf = async (enabled: boolean) => {
@@ -252,29 +408,56 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   // ----- Notes -----
 
-  const addNote = async (note: NoteInput) => {
-    const created = await api.createNote({ ...noteToApi(note), title: note.title, date: note.reminderDate || todayISO() });
-    if (note.isPinned && !created.is_pinned) await api.toggleNotePin(created.id);
-    await refreshNotes();
+  const addNote = async (note: NoteInput): Promise<WriteResult> => {
+    const body: NoteBody = { ...noteToApi(note), title: note.title, date: note.reminderDate || todayISO(), pin: note.isPinned };
+    const res = await sendOrQueue({ kind: 'note', body }, async (client_id) => {
+      const { pin, ...rest } = body;
+      const created = await api.createNote({ ...rest, client_id });
+      if (pin && !created.is_pinned) await api.toggleNotePin(created.id);
+      return created;
+    });
+    if (res.queued) return { queued: true, message: QUEUED_MESSAGE };
+    await refreshNotes().catch(() => {});
+    return { queued: false, message: 'Note created' };
   };
 
+  // Notes made offline live in the outbox until synced: edit them there.
+  const pendingId = (id: string) => id.slice(PENDING_NOTE.length);
+  const pendingNoteOf = (id: string) => notes.find((n) => n.id === id);
+
   const updateNote = async (id: string, note: Partial<NoteInput>) => {
+    if (isPendingNoteId(id)) {
+      const { is_pinned, ...body } = noteToApi(note);
+      updateEntryBody(pendingId(id), { ...body, ...(note.isPinned !== undefined ? { pin: note.isPinned } : {}) });
+      return;
+    }
     await api.updateNote(Number(id), noteToApi(note));
     await refreshNotes();
   };
 
   const deleteNote = async (id: string) => {
+    if (isPendingNoteId(id)) return discardEntry(pendingId(id));
     await api.deleteNote(Number(id));
     setNotes((prev) => prev.filter((n) => n.id !== id));
   };
 
   const toggleNotePin = async (id: string) => {
+    if (isPendingNoteId(id)) {
+      const pinned = !pendingNoteOf(id)?.isPinned;
+      updateEntryBody(pendingId(id), { pin: pinned });
+      return pinned;
+    }
     const res = await api.toggleNotePin(Number(id));
     await refreshNotes();
     return res.is_pinned;
   };
 
   const toggleNoteArchive = async (id: string) => {
+    if (isPendingNoteId(id)) {
+      const archived = pendingNoteOf(id)?.category !== 'archived';
+      updateEntryBody(pendingId(id), { category: archived ? 'archived' : 'ideas' });
+      return archived;
+    }
     const res = await api.toggleNoteArchive(Number(id));
     await refreshNotes();
     return res.is_archived;
@@ -311,29 +494,59 @@ export function DataProvider({ children }: { children: ReactNode }) {
     markChanged();
   };
 
-  const addToSavings: DataContextType['addToSavings'] = async (tx) => {
-    const res = await api.addToGoal(Number(tx.goalId), {
-      amount: tx.amount,
-      source: toMoneyType(tx.source),
-      note: tx.note,
-      date: tx.date,
-    });
-    await Promise.all([refreshSavings(), refreshBalances()]);
+  const setGoalClosed = async (id: string, close: boolean) => {
+    const res = close ? await api.closeGoal(Number(id)) : await api.reopenGoal(Number(id));
+    const updated = mapGoal(res.goal);
+    setSavingsGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
+    refreshSavings().catch(() => {});
     markChanged();
     return res.message;
   };
+  const closeSavingsGoal = (id: string) => setGoalClosed(id, true);
+  const reopenSavingsGoal = (id: string) => setGoalClosed(id, false);
+
+  /** Mirrors the server rule so an offline entry for a closed goal is refused right away. */
+  const ensureGoalOpen = (id: string) => {
+    if (savingsGoals.find((g) => g.id === id)?.isClosed) {
+      throw new Error('This savings goal is closed. Reopen it to make changes.');
+    }
+  };
+
+  const goalTitle = (id: string) => savingsGoals.find((g) => g.id === id)?.title ?? 'goal';
+
+  const addToSavings: DataContextType['addToSavings'] = async (tx) => {
+    const source = toMoneyType(tx.source);
+    const body = { amount: String(tx.amount), source, note: tx.note, date: tx.date };
+    ensureGoalOpen(tx.goalId);
+    if (!navigator.onLine) ensureFunds(source, tx.amount);
+    const res = await sendOrQueue(
+      { kind: 'saving_add', goalId: Number(tx.goalId), goalTitle: goalTitle(tx.goalId), body },
+      (client_id) => api.addToGoal(Number(tx.goalId), { ...body, client_id }),
+    );
+    if (res.queued) return { queued: true, message: QUEUED_MESSAGE };
+    await Promise.all([refreshSavings(), refreshBalances()]).catch(() => {});
+    markChanged();
+    return { queued: false, message: res.result.message };
+  };
 
   const withdrawFromSavings: DataContextType['withdrawFromSavings'] = async (tx) => {
-    const res = await api.withdrawFromGoal(Number(tx.goalId), {
-      amount: tx.amount,
-      source: toMoneyType(tx.source),
-      spent_on: tx.spentOn,
-      note: tx.note,
-      date: tx.date,
-    });
-    await Promise.all([refreshSavings(), refreshBalances()]);
+    const source = toMoneyType(tx.source);
+    const body = { amount: String(tx.amount), source, spent_on: tx.spentOn, note: tx.note, date: tx.date };
+    ensureGoalOpen(tx.goalId);
+    if (!navigator.onLine) {
+      const goal = savingsGoals.find((g) => g.id === tx.goalId);
+      if (goal && toPaise(tx.amount) > toPaise(goal.currentAmount)) {
+        throw new Error(`Insufficient saved amount. Available: ${formatINR(goal.currentAmount)}`);
+      }
+    }
+    const res = await sendOrQueue(
+      { kind: 'saving_withdraw', goalId: Number(tx.goalId), goalTitle: goalTitle(tx.goalId), body },
+      (client_id) => api.withdrawFromGoal(Number(tx.goalId), { ...body, client_id }),
+    );
+    if (res.queued) return { queued: true, message: QUEUED_MESSAGE };
+    await Promise.all([refreshSavings(), refreshBalances()]).catch(() => {});
     markChanged();
-    return res.message;
+    return { queued: false, message: res.result.message };
   };
 
   return (
@@ -346,6 +559,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         notes,
         savingsGoals,
         savingsStats,
+        pendingEntries: outbox.entries,
+        pendingTotals,
         refreshAll,
         refreshBalances,
         refreshNotes,
@@ -361,6 +576,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         addSavingsGoal,
         updateSavingsGoal,
         deleteSavingsGoal,
+        closeSavingsGoal,
+        reopenSavingsGoal,
         addToSavings,
         withdrawFromSavings,
       }}

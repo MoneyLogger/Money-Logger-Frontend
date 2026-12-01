@@ -6,6 +6,7 @@ import { useIsMobile } from './ui/use-mobile';
 import { CreditCard, Banknote, PiggyBank, ArrowUpFromLine, Check, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { errorMessage, todayISO } from '../lib/api';
+import { formatINR, subMoney, toPaise } from '../lib/money';
 
 interface AddSavingsModalProps {
   isOpen: boolean;
@@ -14,7 +15,7 @@ interface AddSavingsModalProps {
   mode?: 'add' | 'withdraw';
 }
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const inr = (n: number) => formatINR(n);
 const field =
   'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/40 focus:border-purple-400';
 const label = 'block text-xs font-medium text-gray-600 mb-1.5';
@@ -35,14 +36,15 @@ export function AddSavingsModal({ isOpen, onClose, preselectedGoalId, mode = 'ad
     if (preselectedGoalId) setSelectedGoalId(preselectedGoalId);
   }, [preselectedGoalId]);
 
-  const selectableGoals = isWithdraw ? savingsGoals.filter((g) => g.currentAmount > 0) : savingsGoals.filter((g) => g.status !== 'completed');
+  const openGoals = savingsGoals.filter((g) => !g.isClosed);
+  const selectableGoals = isWithdraw ? openGoals.filter((g) => g.currentAmount > 0) : openGoals.filter((g) => g.status !== 'completed');
   const selectedGoal = savingsGoals.find((g) => g.id === selectedGoalId);
   const sourceBalance = source === 'upi' ? balance.upi : balance.cash;
   const limit = isWithdraw ? selectedGoal?.currentAmount ?? 0 : sourceBalance;
-  const remaining = selectedGoal ? Math.max(0, selectedGoal.targetAmount - selectedGoal.currentAmount) : 0;
+  const remaining = selectedGoal ? Math.max(0, subMoney(selectedGoal.targetAmount, selectedGoal.currentAmount)) : 0;
   const quickFill = isWithdraw ? selectedGoal?.currentAmount ?? 0 : Math.min(remaining, sourceBalance);
   const amountNum = Number(amount);
-  const tooMuch = amountNum > 0 && selectedGoal != null && amountNum > limit;
+  const tooMuch = amountNum > 0 && selectedGoal != null && toPaise(amount) > toPaise(limit);
 
   const resetForm = () => {
     setSelectedGoalId('');
@@ -62,17 +64,19 @@ export function AddSavingsModal({ isOpen, onClose, preselectedGoalId, mode = 'ad
     e.preventDefault();
     if (!selectedGoalId) return toast.error('Choose a savings goal');
     if (!(amountNum > 0)) return toast.error('Enter an amount greater than 0');
-    if (amountNum > limit) {
+    if (toPaise(amount) > toPaise(limit)) {
       return toast.error(
         isWithdraw ? `This goal only has ${inr(limit)} saved` : `Only ${inr(limit)} available in ${source === 'upi' ? 'UPI' : 'cash'}`,
       );
     }
     setSaving(true);
     try {
-      const message = isWithdraw
-        ? await withdrawFromSavings({ goalId: selectedGoalId, amount: amountNum, source, spentOn: spentOn.trim() || undefined, note: note.trim() || undefined, date })
-        : await addToSavings({ goalId: selectedGoalId, amount: amountNum, source, note: note.trim() || undefined, date });
-      toast.success(message);
+      const exact = (toPaise(amount) / 100).toFixed(2);
+      const res = isWithdraw
+        ? await withdrawFromSavings({ goalId: selectedGoalId, amount: exact, source, spentOn: spentOn.trim() || undefined, note: note.trim() || undefined, date })
+        : await addToSavings({ goalId: selectedGoalId, amount: exact, source, note: note.trim() || undefined, date });
+      if (res.queued) toast.info(res.message);
+      else toast.success(res.message);
       resetForm();
       onClose();
     } catch (err) {

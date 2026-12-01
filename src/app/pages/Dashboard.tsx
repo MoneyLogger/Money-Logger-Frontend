@@ -10,13 +10,17 @@ import { useApi } from '../lib/useApi';
 import { TransactionDetail } from '../components/TransactionDetail';
 import { CategoryDropdown } from '../components/CategoryDropdown';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
+import { addMoney, formatINR } from '../lib/money';
+import { OutboxEntry } from '../lib/outbox';
+import { CloudOff, AlertTriangle } from 'lucide-react';
 
 type RowKind = 'ledger' | 'savings' | 'whatif';
+type QueuedTx = OutboxEntry & { kind: 'transaction' };
 
 const rowKind = (t: DashboardTx): RowKind => (t.is_whatif ? 'whatif' : t.savings_action ? 'savings' : 'ledger');
 
 export function Dashboard() {
-  const { dataVersion, markChanged, refreshBalances, refreshSavings } = useData();
+  const { dataVersion, markChanged, refreshBalances, refreshSavings, pendingEntries, pendingTotals } = useData();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -57,13 +61,17 @@ export function Dashboard() {
   );
 
   const transactions = txPage?.transactions ?? [];
-  const totalIncome = toNum(stats?.total_income);
-  const totalExpense = toNum(stats?.total_expense);
+  // Entries saved offline count straight away; the server copy replaces them once synced.
+  const queuedTx = pendingEntries.filter((e): e is QueuedTx => e.kind === 'transaction');
+  const showQueued = page === 1 && queuedTx.length > 0;
+  const totalIncome = addMoney(stats?.total_income, pendingTotals.income);
+  const totalExpense = addMoney(stats?.total_expense, pendingTotals.expense);
   const balance = {
-    total: toNum(stats?.balance),
-    upi: stats?.upi_balance ?? 0,
-    cash: stats?.hand_balance ?? 0,
+    total: addMoney(stats?.balance, pendingTotals.income, -pendingTotals.expense),
+    upi: addMoney(stats?.upi_balance, pendingTotals.upi),
+    cash: addMoney(stats?.hand_balance, pendingTotals.cash),
   };
+  const totalSaved = addMoney(stats?.total_saved, pendingTotals.saved);
   const savingsRate = stats?.savings_rate ?? 0;
   const isHealthy = !!stats?.is_healthy;
 
@@ -155,7 +163,7 @@ export function Dashboard() {
                 <span className="flex items-center gap-2 min-w-0">
                   <span className={`text-sm font-semibold truncate ${tone.title}`}>{tone.text}</span>
                   <span className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${tone.chip}`}>
-                    {balance.total >= 0 ? `${savingsRate.toFixed(0)}% saved` : `₹${Math.abs(balance.total).toLocaleString()} short`}
+                    {balance.total >= 0 ? `${savingsRate.toFixed(0)}% saved` : `${formatINR(Math.abs(balance.total))} short`}
                   </span>
                 </span>
                 {stats.warning_message && (
@@ -186,7 +194,7 @@ export function Dashboard() {
               <TrendingUp className="w-5 h-5 text-green-500" />
             </div>
             <h3 className="text-xs sm:text-sm text-gray-600 mb-1">Total Income</h3>
-            <p className="text-xl sm:text-3xl font-bold text-green-600 break-all">₹{totalIncome.toLocaleString()}</p>
+            <p className="text-xl sm:text-3xl font-bold text-green-600 break-all">{formatINR(totalIncome)}</p>
           </div>
         </motion.div>
         
@@ -201,7 +209,7 @@ export function Dashboard() {
               <TrendingUp className="w-5 h-5 text-red-500 rotate-180" />
             </div>
             <h3 className="text-xs sm:text-sm text-gray-600 mb-1">Total Expense</h3>
-            <p className="text-xl sm:text-3xl font-bold text-red-600 break-all">₹{totalExpense.toLocaleString()}</p>
+            <p className="text-xl sm:text-3xl font-bold text-red-600 break-all">{formatINR(totalExpense)}</p>
           </div>
         </motion.div>
         
@@ -219,7 +227,7 @@ export function Dashboard() {
             </div>
             <h3 className="text-xs sm:text-sm text-gray-600 mb-1">Net Balance</h3>
             <p className={`text-2xl sm:text-3xl font-bold break-all bg-gradient-to-r ${balance.total >= 0 ? 'from-blue-600 to-purple-600' : 'from-red-600 to-pink-600'} bg-clip-text text-transparent`}>
-              ₹{balance.total.toLocaleString()}
+              {formatINR(balance.total)}
             </p>
           </div>
         </motion.div>
@@ -236,7 +244,7 @@ export function Dashboard() {
                   </div>
                   <span className="text-sm text-gray-600">UPI Cash</span>
                 </div>
-                <span className="font-bold text-indigo-600">₹{balance.upi.toLocaleString()}</span>
+                <span className="font-bold text-indigo-600">{formatINR(balance.upi)}</span>
               </div>
               <div className="h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent" />
               <div className="flex items-center justify-between">
@@ -246,7 +254,7 @@ export function Dashboard() {
                   </div>
                   <span className="text-sm text-gray-600">Hand Cash</span>
                 </div>
-                <span className="font-bold text-green-600">₹{balance.cash.toLocaleString()}</span>
+                <span className="font-bold text-green-600">{formatINR(balance.cash)}</span>
               </div>
               <div className="h-px bg-gradient-to-r from-transparent via-gray-300 to-transparent" />
               <Link to="/savings" className="flex items-center justify-between group">
@@ -256,7 +264,7 @@ export function Dashboard() {
                   </div>
                   <span className="text-sm text-gray-600 group-hover:text-purple-700">Savings</span>
                 </div>
-                <span className="font-bold text-purple-600">₹{toNum(stats?.total_saved).toLocaleString()}</span>
+                <span className="font-bold text-purple-600">{formatINR(totalSaved)}</span>
               </Link>
             </div>
           </div>
@@ -326,17 +334,21 @@ export function Dashboard() {
           <h2 className="font-bold text-lg">Recent Transactions</h2>
           <p className="text-sm text-gray-600">
             {txPage ? `${txPage.total_count} transaction${txPage.total_count !== 1 ? 's' : ''}` : 'Loading…'}
+            {queuedTx.length > 0 && <span className="text-amber-700"> · {queuedTx.length} waiting to sync</span>}
           </p>
         </div>
-        
+
         <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
         {/* Phone: card list */}
         <ul className="md:hidden divide-y divide-gray-200/50">
+          {showQueued && queuedTx.slice().reverse().map((e) => <QueuedMobileRow key={e.id} entry={e} />)}
           {transactions.length === 0 ? (
+            showQueued ? null : (
             <li className="px-4 py-12 flex flex-col items-center gap-2 text-gray-400 text-center">
               <Wallet className="w-12 h-12" />
               <p>{txError ? txError : txLoading ? 'Loading transactions…' : 'No transactions found'}</p>
             </li>
+            )
           ) : (
             transactions.map((transaction) => (
               <MobileTxRow
@@ -364,8 +376,9 @@ export function Dashboard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200/50">
+              {showQueued && queuedTx.slice().reverse().map((e) => <QueuedTableRow key={e.id} entry={e} />)}
               {transactions.length === 0 ? (
-                <tr>
+                showQueued ? null : <tr>
                   <td colSpan={6} className="px-6 py-12 text-center">
                     <div className="flex flex-col items-center gap-2 text-gray-400">
                       <Wallet className="w-12 h-12" />
@@ -437,7 +450,7 @@ export function Dashboard() {
                           {type === 'EXPENSE' && '-'}
                           {type === 'SWITCH' && '↔'}
                           {type === 'SAVING' && (transaction.savings_action === 'ADD' ? <PiggyBank className="inline w-4 h-4 mr-1" /> : '+')}
-                          ₹{amount.toLocaleString()}
+                          {formatINR(amount)}
                         </span>
                       </td>
                       <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
@@ -588,7 +601,7 @@ function MobileTxRow({
               {t.description || t.category || '—'}
             </p>
             <span className={`ml-auto font-bold text-sm whitespace-nowrap text-right ${amountColor(type)}`}>
-              {amountPrefix(t)}₹{toNum(t.amount).toLocaleString()}
+              {amountPrefix(t)}{formatINR(toNum(t.amount))}
             </span>
           </div>
           {/* Bottom line: details left, pin / confirm on the right under the amount */}
@@ -627,5 +640,84 @@ function MobileTxRow({
         </div>
       </div>
     </li>
+  );
+}
+
+/** Status chip for an entry saved on this device that hasn't reached the server. */
+function QueuedChip({ entry }: { entry: QueuedTx }) {
+  return entry.status === 'failed' ? (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-red-100 text-red-700 rounded-full" title={entry.error}>
+      <AlertTriangle className="w-3 h-3" /> NOT SYNCED
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 rounded-full">
+      <CloudOff className="w-3 h-3" /> {entry.status === 'syncing' ? 'SYNCING' : 'WAITING TO SYNC'}
+    </span>
+  );
+}
+
+const queuedType = (e: QueuedTx) => e.body.transaction_type;
+const queuedMethod = (e: QueuedTx) =>
+  e.body.transaction_type === 'SWITCH'
+    ? e.body.switch_direction === 'UPI_TO_HAND' ? 'UPI → Cash' : 'Cash → UPI'
+    : e.body.money_type === 'UPI CASH' ? 'UPI' : 'Cash';
+const queuedPrefix = (e: QueuedTx) => (queuedType(e) === 'INCOME' ? '+' : queuedType(e) === 'EXPENSE' ? '-' : '↔');
+const queuedCategory = (e: QueuedTx) => (queuedType(e) === 'SWITCH' ? 'Money Transfer' : e.body.category || '—');
+const queuedDate = (e: QueuedTx) => format(new Date(`${e.body.date}T00:00:00`), 'MMM dd, yyyy');
+
+function QueuedMobileRow({ entry: e }: { entry: QueuedTx }) {
+  const type = queuedType(e);
+  const TypeIcon = type === 'INCOME' ? ArrowUpCircle : type === 'EXPENSE' ? ArrowDownCircle : ArrowRightLeft;
+  const iconBg = type === 'INCOME' ? 'bg-green-100 text-green-600' : type === 'EXPENSE' ? 'bg-red-100 text-red-600' : 'bg-blue-100 text-blue-600';
+  return (
+    <li className={`px-4 py-3 ${e.status === 'failed' ? 'bg-red-50/60' : 'bg-amber-50/40'}`}>
+      <div className="flex items-start gap-3">
+        <div className={`p-2 rounded-xl shrink-0 ${iconBg} opacity-80`}>
+          <TypeIcon className="w-5 h-5" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-medium text-gray-900 text-sm leading-snug truncate min-w-0">{e.body.description || queuedCategory(e)}</p>
+            <span className={`ml-auto font-bold text-sm whitespace-nowrap text-right ${amountColor(type)}`}>
+              {queuedPrefix(e)}
+              {formatINR(e.body.amount)}
+            </span>
+          </div>
+          <div className="mt-1 flex items-center gap-x-2 gap-y-1 flex-wrap text-xs text-gray-500">
+            <span>{queuedDate(e)}</span>
+            <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full">{queuedCategory(e)}</span>
+            <span>{queuedMethod(e)}</span>
+            <QueuedChip entry={e} />
+          </div>
+          {e.status === 'failed' && <p className="mt-1 text-xs text-red-600">{e.error} Open the sync badge at the top to retry or discard.</p>}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function QueuedTableRow({ entry: e }: { entry: QueuedTx }) {
+  const type = queuedType(e);
+  return (
+    <tr className={e.status === 'failed' ? 'bg-red-50/60' : 'bg-amber-50/40'} title={e.error}>
+      <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-gray-600">{queuedDate(e)}</td>
+      <td className="px-4 lg:px-6 py-4 text-sm text-gray-900">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span>{e.body.description || '—'}</span>
+          <QueuedChip entry={e} />
+        </div>
+      </td>
+      <td className="px-4 lg:px-6 py-4 whitespace-nowrap">
+        <span className="px-3 py-1 text-xs font-medium bg-gray-100 text-gray-700 rounded-full">{queuedCategory(e)}</span>
+      </td>
+      <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-gray-600">{queuedMethod(e)}</td>
+      <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-right">
+        <span className={`font-bold ${amountColor(type)}`}>
+          {queuedPrefix(e)}
+          {formatINR(e.body.amount)}
+        </span>
+      </td>
+      <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-right text-xs text-gray-400">{e.status === 'failed' ? 'Failed' : 'Pending'}</td>
+    </tr>
   );
 }

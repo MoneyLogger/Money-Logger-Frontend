@@ -8,8 +8,9 @@ import { useApi } from '../lib/useApi';
 import { CategoryDropdown, CUSTOM_CATEGORY } from '../components/CategoryDropdown';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
+import { formatINR } from '../lib/money';
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const inr = (n: number) => formatINR(n);
 
 type Level = 'ok' | 'near' | 'over';
 

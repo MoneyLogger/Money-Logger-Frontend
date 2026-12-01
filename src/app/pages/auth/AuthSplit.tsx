@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Activity, FileText, Monitor, BarChart3, Info, Lock, ChevronUp, Check, TrendingUp, Eye, EyeOff } from 'lucide-react';
+import { Activity, FileText, Monitor, BarChart3, Info, Lock, ChevronUp, Check, Eye, EyeOff } from 'lucide-react';
+import { BrandLogo } from '../../components/BrandLogo';
 
 /**
  * Split auth layout ported from the Django templates (accounts/login.html, signup.html):
@@ -159,9 +160,7 @@ export function AuthSplit({ title, subtitle, children, wide = false }: { title: 
               </Link>
             </div>
             <div className="flex items-center gap-3 mb-6 md:mb-9">
-              <div className="w-[52px] h-[52px] rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-lg shadow-purple-500/20">
-                <TrendingUp className="w-7 h-7 text-white" />
-              </div>
+              <BrandLogo className="w-[52px] h-[52px]" />
               <div className="text-[1.2rem] font-bold text-[#0f172a]">
                 Money <span className="text-[#9333ea]">Logger</span>
               </div>

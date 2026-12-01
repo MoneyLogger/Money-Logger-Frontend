@@ -8,8 +8,9 @@ import { useApi } from '../lib/useApi';
 import { useIsMobile } from '../components/ui/use-mobile';
 import { ChartLegend, useHiddenSeries } from '../components/ChartLegend';
 import { chartMargin, gridProps, xAxisProps, yAxisProps, tooltipProps } from '../lib/chart';
+import { formatINR } from '../lib/money';
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const inr = (n: number) => formatINR(n);
 
 /** Scatter-style point: drawn only on days that actually had money moving. */
 const scatterDot =

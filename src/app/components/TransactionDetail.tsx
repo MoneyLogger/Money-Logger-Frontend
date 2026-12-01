@@ -1,11 +1,13 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { format } from 'date-fns';
-import { ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, PiggyBank, CreditCard, Banknote, Calendar, Tag, Pin, Trash2, Check, FlaskConical, X, FileText, Pencil } from 'lucide-react';
+import { ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, PiggyBank, CreditCard, Banknote, Calendar, Tag, Pin, Trash2, Check, FlaskConical, X, FileText, Pencil, Lock } from 'lucide-react';
 import { DashboardTx, toNum } from '../lib/api';
 import { useIsMobile } from './ui/use-mobile';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from './ui/sheet';
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from './ui/drawer';
 import { TransactionEditForm } from './TransactionEditForm';
+import { formatINR } from '../lib/money';
+import { useData } from '../context/DataContext';
 
 interface Props {
   transaction: DashboardTx | null;
@@ -81,11 +83,28 @@ function HeroAction({
   );
 }
 
+/** A savings entry whose goal is closed is view only (no edit / delete). */
+function useClosedGoal(t: DashboardTx) {
+  const { savingsGoals } = useData();
+  if (!t.savings_goal_id || !t.savings_action) return null;
+  const goal = savingsGoals.find((g) => Number(g.id) === t.savings_goal_id);
+  return goal?.isClosed ? goal : null;
+}
+
+function ClosedNote({ title, light }: { title: string; light?: boolean }) {
+  return (
+    <p className={`inline-flex items-center gap-1.5 text-xs ${light ? 'text-white/90' : 'text-slate-500'}`}>
+      <Lock className="w-3.5 h-3.5 shrink-0" /> “{title}” is closed. Reopen the goal to edit or delete this entry.
+    </p>
+  );
+}
+
 function Body({ t, onClose, onPin, onConfirm, onDelete, onEdit }: Omit<Props, 'transaction' | 'onSaved'> & { t: DashboardTx; onEdit: () => void }) {
   const info = typeInfo(t);
   const Icon = info.icon;
   const isWhatIf = t.is_whatif;
   const isLedger = !t.is_whatif && !t.savings_action;
+  const closedGoal = useClosedGoal(t);
   const MethodIcon = t.money_type === 'UPI CASH' ? CreditCard : Banknote;
   const method =
     t.transaction_type === 'SWITCH'
@@ -123,14 +142,20 @@ function Body({ t, onClose, onPin, onConfirm, onDelete, onEdit }: Omit<Props, 't
           </button>
         </div>
         <p className="mt-2 text-center text-3xl font-bold tracking-tight">
-          {info.sign}₹{toNum(t.amount).toLocaleString('en-IN')}
+          {info.sign}{formatINR(toNum(t.amount))}
         </p>
+        {closedGoal ? (
+          <div className="mt-3 flex justify-center text-center">
+            <ClosedNote title={closedGoal.title} light />
+          </div>
+        ) : (
         <div className="mt-3 flex items-start justify-center gap-3">
           {isWhatIf && <HeroAction icon={Check} label="Confirm" tone="green" onClick={() => onConfirm(t)} />}
           <HeroAction icon={Pencil} label="Edit" tone="purple" onClick={onEdit} />
           {isLedger && <HeroAction icon={Pin} label={t.is_pinned ? 'Pinned' : 'Pin'} tone="blue" active={t.is_pinned} onClick={() => onPin(t)} />}
           <HeroAction icon={Trash2} label="Delete" tone="red" onClick={() => onDelete(t)} />
         </div>
+        )}
       </div>
 
       {/* Details */}
@@ -177,6 +202,7 @@ function DesktopBody({ t, onClose, onPin, onConfirm, onDelete, onEdit }: Omit<Pr
   const Icon = info.icon;
   const isWhatIf = t.is_whatif;
   const isLedger = !t.is_whatif && !t.savings_action;
+  const closedGoal = useClosedGoal(t);
   const MethodIcon = t.transaction_type === 'SWITCH' ? ArrowRightLeft : t.money_type === 'UPI CASH' ? CreditCard : Banknote;
   const method =
     t.transaction_type === 'SWITCH'
@@ -214,7 +240,7 @@ function DesktopBody({ t, onClose, onPin, onConfirm, onDelete, onEdit }: Omit<Pr
           </button>
         </div>
         <p className={`mt-4 text-4xl font-bold tracking-tight ${tone.text}`}>
-          {info.sign}₹{toNum(t.amount).toLocaleString('en-IN')}
+          {info.sign}{formatINR(toNum(t.amount))}
         </p>
         <p className="mt-1.5 text-base font-medium text-gray-800 break-words">
           {t.description || <span className="text-gray-400">No description</span>}
@@ -259,6 +285,11 @@ function DesktopBody({ t, onClose, onPin, onConfirm, onDelete, onEdit }: Omit<Pr
       </div>
 
       {/* Actions */}
+      {closedGoal ? (
+        <div className="px-6 py-4 border-t border-gray-100 bg-gray-50/60">
+          <ClosedNote title={closedGoal.title} />
+        </div>
+      ) : (
       <div className="px-6 py-4 border-t border-gray-100 bg-gray-50/60 flex items-center gap-2">
         {isWhatIf && (
           <button
@@ -291,6 +322,7 @@ function DesktopBody({ t, onClose, onPin, onConfirm, onDelete, onEdit }: Omit<Pr
           <Trash2 className="w-4 h-4" /> Delete
         </button>
       </div>
+      )}
     </div>
   );
 }

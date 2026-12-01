@@ -3,6 +3,7 @@ import { CategoryDropdown } from './CategoryDropdown';
 import { ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, CreditCard, Banknote, ArrowLeft, Loader2 } from 'lucide-react';
 import { api, errorMessage, toNum, DashboardTx, TxInput, MoneyType, SwitchDirection } from '../lib/api';
 import { useApi } from '../lib/useApi';
+import { formatINR } from '../lib/money';
 
 interface Props {
   transaction: DashboardTx;
@@ -192,7 +193,7 @@ export function TransactionEditForm({ transaction: t, onCancel, onSaved }: Props
         </div>
         {available != null && (
           <p className={`-mt-2 text-xs ${Number(amount) > available ? 'text-red-600' : 'text-gray-500'}`}>
-            Available in {spendFrom === 'UPI CASH' ? 'UPI' : 'hand cash'}: ₹{available.toLocaleString('en-IN')}
+            Available in {spendFrom === 'UPI CASH' ? 'UPI' : 'hand cash'}: {formatINR(available)}
           </p>
         )}
 

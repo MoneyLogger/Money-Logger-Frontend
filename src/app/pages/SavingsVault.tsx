@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useData } from '../context/DataContext';
 import { motion } from 'motion/react';
-import { Plus, Wallet, TrendingUp, Target, Award, Zap } from 'lucide-react';
+import { Plus, Wallet, TrendingUp, Target, Award, Zap, Lock } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { SavingsGoalCard } from '../components/SavingsGoalCard';
 import { AIInsightsCard } from '../components/AIInsightsCard';
@@ -10,6 +10,7 @@ import { CreateGoalModal } from '../components/CreateGoalModal';
 import { AddSavingsModal } from '../components/AddSavingsModal';
 import { AchievementsPanel } from '../components/AchievementsPanel';
 import { GoalHistory } from '../components/GoalHistory';
+import { formatINR } from '../lib/money';
 
 export function SavingsVault() {
   const { savingsGoals, balances: balance, savingsStats: stats, refreshSavings, refreshBalances } = useData();
@@ -24,8 +25,9 @@ export function SavingsVault() {
     refreshBalances().catch(() => {});
   }, [refreshSavings, refreshBalances]);
 
-  const activeGoals = savingsGoals.filter(g => g.status !== 'completed');
-  const completedGoals = savingsGoals.filter(g => g.status === 'completed');
+  const activeGoals = savingsGoals.filter(g => !g.isClosed && g.status !== 'completed');
+  const completedGoals = savingsGoals.filter(g => !g.isClosed && g.status === 'completed');
+  const closedGoals = savingsGoals.filter(g => g.isClosed);
 
   const handleQuickAdd = (goalId: string) => {
     setSavingsMode('add');
@@ -60,9 +62,9 @@ export function SavingsVault() {
       {/* Summary tiles: compact, colourful */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 mb-3">
         {[
-          { label: 'Total saved', value: `₹${stats.totalSaved.toLocaleString()}`, icon: Wallet, bg: 'from-blue-500 to-purple-600' },
-          { label: 'Spendable', value: `₹${balance.spendable.toLocaleString()}`, icon: TrendingUp, bg: 'from-green-500 to-emerald-600' },
-          { label: 'This month', value: `₹${stats.monthlySavings.toLocaleString()}`, icon: Target, bg: 'from-pink-500 to-rose-600' },
+          { label: 'Total saved', value: `${formatINR(stats.totalSaved)}`, icon: Wallet, bg: 'from-blue-500 to-purple-600' },
+          { label: 'Spendable', value: `${formatINR(balance.spendable)}`, icon: TrendingUp, bg: 'from-green-500 to-emerald-600' },
+          { label: 'This month', value: `${formatINR(stats.monthlySavings)}`, icon: Target, bg: 'from-pink-500 to-rose-600' },
           { label: 'Health score', value: `${stats.savingHealthScore}`, suffix: '/100', icon: Zap, bg: 'from-orange-500 to-amber-600' },
         ].map((t, i) => {
           const TIcon = t.icon;
@@ -107,6 +109,7 @@ export function SavingsVault() {
           </div>
           <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 whitespace-nowrap">
             <Award className="w-4 h-4 text-purple-600" /> {stats.activeGoals} active · {stats.completedGoals} done
+            {closedGoals.length > 0 && ` · ${closedGoals.length} closed`}
           </span>
         </div>
       </div>
@@ -145,6 +148,29 @@ export function SavingsVault() {
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-6 items-stretch">
             {completedGoals.map((goal, index) => (
+              <SavingsGoalCard
+                key={goal.id}
+                goal={goal}
+                onQuickAdd={handleQuickAdd}
+                onWithdraw={handleWithdraw}
+                onHistory={(g) => setHistoryGoalId(g.id)}
+                index={index}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Closed Goals: view only until reopened */}
+      {closedGoals.length > 0 && (
+        <div className="mb-12">
+          <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-1 flex items-center gap-2">
+            <Lock className="w-6 h-6 text-slate-500" />
+            Closed Goals
+          </h2>
+          <p className="text-sm text-gray-500 mb-4 sm:mb-6">View only. Reopen a goal to add, withdraw or edit its history.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-6 items-stretch">
+            {closedGoals.map((goal, index) => (
               <SavingsGoalCard
                 key={goal.id}
                 goal={goal}

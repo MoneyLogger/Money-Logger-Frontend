@@ -6,8 +6,9 @@ import { format } from 'date-fns';
 import { api } from '../lib/api';
 import { useApi } from '../lib/useApi';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
+import { formatINR } from '../lib/money';
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const inr = (n: number) => formatINR(n);
 
 /** Accent colours by health score (API thresholds: >= 80 healthy, >= 50 caution, < 50 risk). */
 function tone(score: number) {

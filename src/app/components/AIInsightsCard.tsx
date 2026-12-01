@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
 import { useData } from '../context/DataContext';
 import { Sparkles, TrendingUp, Lightbulb, Target, Calendar } from 'lucide-react';
+import { formatINR } from '../lib/money';
 
 export function AIInsightsCard() {
   const { savingsStats: stats, savingsGoals, balances } = useData();
@@ -11,7 +12,7 @@ export function AIInsightsCard() {
     insights.push({
       icon: TrendingUp,
       color: 'from-green-500 to-emerald-600',
-      text: `You've saved ₹${stats.monthlySavings.toLocaleString()} this month. Keep up the amazing work! 🎯`,
+      text: `You've saved ${formatINR(stats.monthlySavings)} this month. Keep up the amazing work! 🎯`,
     });
   } else {
     insights.push({
@@ -22,7 +23,7 @@ export function AIInsightsCard() {
   }
 
   // Goal projection based on this month's pace
-  const incompleteGoals = savingsGoals.filter(g => g.status === 'active');
+  const incompleteGoals = savingsGoals.filter(g => g.status === 'active' && !g.isClosed);
   if (incompleteGoals.length > 0) {
     const topGoal = [...incompleteGoals].sort((a, b) => b.progress - a.progress)[0];
     const left = Math.max(0, topGoal.targetAmount - topGoal.currentAmount);
@@ -31,8 +32,8 @@ export function AIInsightsCard() {
       icon: Target,
       color: 'from-blue-500 to-purple-600',
       text: months
-        ? `At this month's pace, "${topGoal.title}" (₹${left.toLocaleString()} left) could complete in about ${months} month${months === 1 ? '' : 's'}. ${topGoal.emoji}`
-        : `"${topGoal.title}" is ${Math.round(topGoal.progress)}% done, with ₹${left.toLocaleString()} to go. ${topGoal.emoji}`,
+        ? `At this month's pace, "${topGoal.title}" (${formatINR(left)} left) could complete in about ${months} month${months === 1 ? '' : 's'}. ${topGoal.emoji}`
+        : `"${topGoal.title}" is ${Math.round(topGoal.progress)}% done, with ${formatINR(left)} to go. ${topGoal.emoji}`,
     });
   }
 
@@ -40,7 +41,7 @@ export function AIInsightsCard() {
     insights.push({
       icon: Sparkles,
       color: 'from-pink-500 to-rose-600',
-      text: `You've withdrawn ₹${stats.totalWithdrawn.toLocaleString()} of the ₹${stats.totalAdded.toLocaleString()} you've added. Try to keep withdrawals for real emergencies.`,
+      text: `You've withdrawn ${formatINR(stats.totalWithdrawn)} of the ${formatINR(stats.totalAdded)} you've added. Try to keep withdrawals for real emergencies.`,
     });
   }
 
@@ -48,8 +49,8 @@ export function AIInsightsCard() {
     icon: Calendar,
     color: 'from-purple-500 to-indigo-600',
     text: stats.monthlySavings > 0
-      ? `At this rate you'd save ₹${(stats.monthlySavings * 12).toLocaleString()} in a year! 🚀`
-      : `You have ₹${balances.spendable.toLocaleString()} spendable right now. Set some aside for your goals! 🚀`,
+      ? `At this rate you'd save ${formatINR((stats.monthlySavings * 12))} in a year! 🚀`
+      : `You have ${formatINR(balances.spendable)} spendable right now. Set some aside for your goals! 🚀`,
   });
 
   return (

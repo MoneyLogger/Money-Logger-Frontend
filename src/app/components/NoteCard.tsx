@@ -1,7 +1,7 @@
 import { CSSProperties, useState } from 'react';
 import { motion } from 'motion/react';
 import { Note, useData } from '../context/DataContext';
-import { Pencil, Trash2, Archive, Star, Pin, Calendar } from 'lucide-react';
+import { Pencil, Trash2, Archive, Star, Pin, Calendar, CloudOff } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog';
 import { toast } from 'sonner';
 import { errorMessage } from '../lib/api';
@@ -54,7 +54,7 @@ export function NoteCard({ note, onEdit, onOpen, index }: NoteCardProps) {
     setShowDeleteDialog(false);
     try {
       await deleteNote(note.id);
-      toast.success('Note deleted');
+      toast.success(note.pendingSync ? 'Offline note discarded' : 'Note deleted');
     } catch (err) {
       toast.error(errorMessage(err));
     }
@@ -138,6 +138,15 @@ export function NoteCard({ note, onEdit, onOpen, index }: NoteCardProps) {
             <span className={`${softChipCls} !text-purple-800`}>
               <Archive className="w-3 h-3" />
               Archived
+            </span>
+          )}
+          {note.pendingSync && (
+            <span
+              className={`${chipCls} ${note.pendingSync === 'failed' ? 'bg-red-100 text-red-700' : 'bg-white/70 text-amber-800 border border-amber-200'}`}
+              title={note.syncError || 'Saved on this device. It will sync automatically.'}
+            >
+              <CloudOff className="w-3 h-3" />
+              {note.pendingSync === 'failed' ? 'Not synced' : 'Offline'}
             </span>
           )}
         </div>

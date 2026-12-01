@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
-import { ArrowDownToLine, ArrowUpFromLine, CreditCard, Banknote, Trash2, Loader2, X, History, Pencil } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, CreditCard, Banknote, Trash2, Loader2, X, History, Pencil, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, errorMessage } from '../lib/api';
 import { SavingsGoal, useData } from '../context/DataContext';
@@ -8,6 +8,7 @@ import { useIsMobile } from './ui/use-mobile';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from './ui/sheet';
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from './ui/drawer';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog';
+import { addMoney, formatINR } from '../lib/money';
 
 interface Entry {
   id: number;
@@ -19,7 +20,7 @@ interface Entry {
   date: string;
 }
 
-const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const inr = (n: number) => formatINR(n);
 
 const field = 'w-full px-2.5 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/40 focus:border-purple-400';
 
@@ -161,8 +162,10 @@ export function GoalHistory({ goal, onClose }: { goal: SavingsGoal | null; onClo
     }
   };
 
-  const added = entries.filter((e) => e.transaction_type === 'ADD').reduce((s, e) => s + Number(e.amount), 0);
-  const withdrawn = entries.filter((e) => e.transaction_type === 'WITHDRAW').reduce((s, e) => s + Number(e.amount), 0);
+  const added = addMoney(...entries.filter((e) => e.transaction_type === 'ADD').map((e) => e.amount));
+  const withdrawn = addMoney(...entries.filter((e) => e.transaction_type === 'WITHDRAW').map((e) => e.amount));
+  /** Closed goal: the history can be viewed but not changed. */
+  const locked = !!goal?.isClosed;
 
   const body = goal && (
     <div className={`flex flex-col ${isMobile ? 'max-h-[inherit]' : 'h-full'}`}>
@@ -175,6 +178,7 @@ export function GoalHistory({ goal, onClose }: { goal: SavingsGoal | null; onClo
                 <p className="font-bold text-lg leading-tight truncate">{goal.title}</p>
                 <p className="text-xs text-white/85">
                   {inr(goal.currentAmount)} saved of {inr(goal.targetAmount)}
+                  {locked && ' · Closed'}
                 </p>
               </div>
             </div>
@@ -204,7 +208,14 @@ export function GoalHistory({ goal, onClose }: { goal: SavingsGoal | null; onClo
               <p className="text-xs font-semibold uppercase tracking-wider text-purple-600 flex items-center gap-1.5">
                 <History className="w-3.5 h-3.5" /> Savings history
               </p>
-              <p className="mt-0.5 text-lg font-bold text-gray-900 truncate">{goal.title}</p>
+              <p className="mt-0.5 text-lg font-bold text-gray-900 truncate">
+                {goal.title}
+                {locked && (
+                  <span className="ml-2 align-middle inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold">
+                    <Lock className="w-3 h-3" /> Closed
+                  </span>
+                )}
+              </p>
             </div>
             <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100" aria-label="Close">
               <X className="w-5 h-5" />
@@ -242,6 +253,14 @@ export function GoalHistory({ goal, onClose }: { goal: SavingsGoal | null; onClo
         </div>
       )}
 
+
+      {locked && (
+        <div className="mx-4 sm:mx-5 mt-3 flex items-start gap-2 px-3 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs">
+          <Lock className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>This goal is closed, so its history is view only. Reopen it from the goal card to edit or delete entries.</span>
+        </div>
+      )}
+
       <div className={`px-3 pb-4 overflow-y-auto ${isMobile ? '' : 'flex-1 min-h-0 pt-2'}`}>
         {error && <p className="px-2 py-6 text-center text-sm text-red-600">{error}</p>}
         {!error && entries.length === 0 && (
@@ -253,7 +272,7 @@ export function GoalHistory({ goal, onClose }: { goal: SavingsGoal | null; onClo
           {entries.map((e) => {
             const isAdd = e.transaction_type === 'ADD';
             const SourceIcon = e.source === 'UPI CASH' ? CreditCard : Banknote;
-            if (editingId === e.id) {
+            if (editingId === e.id && !locked) {
               return (
                 <EntryEditor
                   key={e.id}
@@ -290,6 +309,8 @@ export function GoalHistory({ goal, onClose }: { goal: SavingsGoal | null; onClo
                   {isAdd ? '+' : '-'}
                   {inr(Number(e.amount))}
                 </span>
+                {!locked && (
+                <>
                 <button
                   type="button"
                   onClick={() => setEditingId(e.id)}
@@ -308,6 +329,8 @@ export function GoalHistory({ goal, onClose }: { goal: SavingsGoal | null; onClo
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+                </>
+                )}
               </li>
             );
           })}

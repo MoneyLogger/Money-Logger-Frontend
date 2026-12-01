@@ -151,8 +151,9 @@ export function NoteModal({ isOpen, onClose, editingNote }: NoteModalProps) {
         await updateNote(editingNote.id, payload);
         toast.success('Note updated');
       } else {
-        await addNote(payload);
-        toast.success('Note created');
+        const res = await addNote(payload);
+        if (res.queued) toast.info(res.message);
+        else toast.success(res.message);
       }
       onClose();
     } catch (err) {

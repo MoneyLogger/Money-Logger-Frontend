@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router';
-import { LayoutDashboard, TrendingUp, Target, BarChart3, Plus, Heart, StickyNote, Vault, Shield, FlaskConical, LogOut, Download, User, MoreVertical, X, FileSpreadsheet } from 'lucide-react';
+import { LayoutDashboard, Target, BarChart3, Plus, Heart, StickyNote, Vault, Shield, FlaskConical, LogOut, Download, User, MoreVertical, X, FileSpreadsheet, History } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
+import { SyncStatus } from './SyncStatus';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +20,7 @@ const navItems = [
   { path: '/analytics', icon: BarChart3, label: 'Analytics' },
   { path: '/budget', icon: Target, label: 'Budget' },
   { path: '/notes', icon: StickyNote, label: 'Notes' },
+  { path: '/activity', icon: History, label: 'Activity' },
 ];
 
 // Mobile bottom bar mirrors the Django template: four primary tabs + "More".
@@ -82,9 +85,7 @@ export function Layout() {
         <div className="w-full px-3 sm:px-6 lg:px-8 2xl:px-10">
           <div className="flex items-center gap-3 lg:gap-6 h-14 md:h-16">
             <Link to="/" className="flex items-center gap-2 sm:gap-3 group min-w-0 shrink-0">
-              <div className="w-9 h-9 md:w-10 md:h-10 shrink-0 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-lg group-hover:shadow-xl transition-shadow">
-                <TrendingUp className="w-5 h-5 md:w-6 md:h-6 text-white" />
-              </div>
+              <BrandLogo className="w-9 h-9 md:w-11 md:h-11 drop-shadow-sm group-hover:scale-105 transition-transform" />
               <div className="min-w-0">
                 <h1 className="font-bold text-lg md:text-xl leading-tight whitespace-nowrap bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
                   Money Logger
@@ -100,6 +101,7 @@ export function Layout() {
             <div className="flex-1 md:hidden" />
 
             <div className="flex items-center gap-2 shrink-0">
+              <SyncStatus />
               <button
                 onClick={toggleWhatIf}
                 className={`flex items-center gap-1.5 px-2.5 md:px-3 py-2 rounded-xl border text-sm font-medium transition-all ${

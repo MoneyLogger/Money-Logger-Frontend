@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
-  TrendingUp,
   ArrowRight,
   Bell,
   DollarSign,
@@ -152,11 +151,12 @@ const CSS = `
 .ml-landing .hero-note { margin-top: 1rem; font-size: 0.85rem; color: var(--text-light); }
 
 .ml-landing .hero-logo {
-  width: 120px; height: 120px; margin: 0 auto 1.25rem; border-radius: 28px;
-  background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center;
+  width: 128px; height: 128px; margin: 0 auto 1.25rem;
+  display: flex; align-items: center; justify-content: center;
   filter: drop-shadow(0 12px 22px rgba(37, 99, 235, 0.28));
   animation: mlFloatLogo 4.5s ease-in-out infinite;
 }
+.ml-landing .hero-logo img { width: 100%; height: 100%; object-fit: contain; }
 @keyframes mlFloatLogo { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 
 /* Phone mockup */
@@ -176,10 +176,7 @@ const CSS = `
 }
 .ml-landing .app-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 13px; }
 .ml-landing .app-brand { display: flex; align-items: center; gap: 7px; font-weight: 800; font-size: 0.85rem; color: #1f2937; }
-.ml-landing .app-brand .ic {
-  width: 26px; height: 26px; border-radius: 8px; background: var(--brand);
-  display: flex; align-items: center; justify-content: center; color: #fff;
-}
+.ml-landing .app-brand .ic { width: 26px; height: 26px; object-fit: contain; }
 .ml-landing .app-bell {
   width: 30px; height: 30px; border-radius: 9px; background: rgba(255,255,255,0.7);
   border: 1px solid var(--glass-border); display: flex; align-items: center; justify-content: center; color: #6b7280;
@@ -411,12 +408,7 @@ function CountUp({ to, prefix = '', className, style }: { to: number; prefix?: s
 
 function LogoMark({ size = 42 }: { size?: number }) {
   return (
-    <div
-      className="flex items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 text-white shadow-md shrink-0"
-      style={{ width: size, height: size }}
-    >
-      <TrendingUp className="w-5 h-5 text-white" />
-    </div>
+    <img src="/favicon-192x192.png" alt="" width={size} height={size} className="shrink-0 object-contain" draggable={false} />
   );
 }
 
@@ -516,9 +508,7 @@ function PhoneMockup() {
         <div className="phone-screen">
           <div className="app-top">
             <div className="app-brand">
-              <span className="ic">
-                <TrendingUp size={15} />
-              </span>
+              <img className="ic" src="/favicon-192x192.png" alt="" draggable={false} />
               Money Logger
             </div>
             <div className="app-bell">
@@ -739,7 +729,7 @@ export function Landing() {
         <div className="blob blob-3" />
         <div className="container">
           <div className="hero-logo reveal" aria-label="Money Logger logo" role="img">
-            <TrendingUp size={60} strokeWidth={2.2} />
+            <img src="/favicon-512x512.png" alt="" draggable={false} />
           </div>
           <div className="reveal">
             <span className="badge">

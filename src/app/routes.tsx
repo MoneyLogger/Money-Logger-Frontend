@@ -7,9 +7,11 @@ import { Survival } from "./pages/Survival";
 import { Budget } from "./pages/Budget";
 import { Notes } from "./pages/Notes";
 import { SavingsVault } from "./pages/SavingsVault";
+import { ActivityLog } from "./pages/ActivityLog";
 import { AdminLayout } from "./components/admin/AdminLayout";
 import { AdminDashboard } from "./pages/admin/AdminDashboard";
 import { AdminUsers } from "./pages/admin/AdminUsers";
+import { AdminCreateUser } from "./pages/admin/AdminCreateUser";
 import { AdminTrash } from "./pages/admin/AdminTrash";
 import { RequireAuth } from "./components/RequireAuth";
 import { RequireAdmin } from "./components/RequireAdmin";
@@ -39,6 +41,7 @@ export const router = createBrowserRouter([
           { path: "budget", Component: Budget },
           { path: "notes", Component: Notes },
           { path: "savings", Component: SavingsVault },
+          { path: "activity", Component: ActivityLog },
         ],
       },
       {
@@ -51,6 +54,7 @@ export const router = createBrowserRouter([
             children: [
               { index: true, Component: AdminDashboard },
               { path: "users", Component: AdminUsers },
+              { path: "users/new", Component: AdminCreateUser },
               { path: "trash", Component: AdminTrash },
               // Old placeholder sections had no real screens; send them to the overview.
               { path: "*", element: <Navigate to="/admin" replace /> },

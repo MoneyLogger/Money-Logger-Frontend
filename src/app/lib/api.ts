@@ -101,6 +101,8 @@ export interface LedgerTx {
 }
 
 export interface TxInput {
+  /** Client-generated UUID: a replayed entry is never saved twice. */
+  client_id?: string;
   transaction_type: 'INCOME' | 'EXPENSE' | 'SWITCH';
   amount: number | string;
   date: string;
@@ -216,6 +218,9 @@ export interface ApiGoal {
   description: string;
   deadline: string | null;
   status: 'ACTIVE' | 'COMPLETED' | 'PAUSED';
+  /** Closed goals are view-only until reopened (any status can be closed). */
+  is_closed?: boolean;
+  closed_at?: string | null;
   progress: number;
   remaining: number;
   created_at: string;
@@ -232,6 +237,7 @@ export interface ApiSavingsStats {
   saving_health_score: number;
   active_goals: number;
   completed_goals: number;
+  closed_goals?: number;
   total_goals: number;
 }
 
@@ -267,6 +273,24 @@ export interface NotesPage extends PageA<ApiNote> {
     archived_count: number;
     by_category: Record<ApiNoteCategory, number>;
   };
+}
+
+export interface ActivityLogEntry {
+  id: number;
+  action: 'EDIT' | 'DELETE';
+  transaction_type: string;
+  amount: string;
+  category: string;
+  description: string;
+  date: string;
+  money_type: string;
+  /** Edits: "field: old → new; field: old → new". */
+  changes: string;
+  timestamp: string;
+}
+
+export interface ActivityLogPage extends PageA<ActivityLogEntry> {
+  counts?: { all: number; edit: number; delete: number };
 }
 
 export type TrashModelType = 'transaction' | 'budget' | 'note' | 'saving_goal' | 'saving_transaction';
@@ -346,6 +370,7 @@ export const tokens = {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
     localStorage.removeItem(USER_KEY);
+    clearResponseCache();
   },
 };
 
@@ -370,15 +395,18 @@ export const AUTH_EXPIRED_EVENT = 'money-logger:auth-expired';
 export class ApiError extends Error {
   status: number;
   data: any;
-  constructor(status: number, data: any) {
-    super(extractMessage(data));
+  constructor(status: number, data: any, message?: string) {
+    super(message ?? extractMessage(data));
     this.status = status;
     this.data = data;
   }
 }
 
+/** True when the request never got an answer (offline, DNS, timeout): safe to retry later. */
+export const isNetworkError = (err: unknown) => err instanceof ApiError && err.status === 0;
+
 function extractMessage(d: any): string {
-  if (!d) return 'Network error. Please try again.';
+  if (!d) return "Can't reach the server. Check your connection and try again.";
   if (typeof d === 'string') return d;
   if (typeof d.error === 'string') return d.error;
   if (typeof d.detail === 'string') return d.detail;
@@ -403,6 +431,71 @@ interface RequestOptions {
   query?: Query;
   auth?: boolean;
   raw?: boolean;
+  /** Abort after this many ms (default: 15s for reads, 25s for writes). */
+  timeout?: number;
+}
+
+// ---------- Offline read cache ----------
+// Successful GET responses are kept in localStorage so pages still show the last
+// known data when the network is down or too slow. Cleared on logout.
+
+const CACHE_PREFIX = 'ml-cache:';
+const CACHE_LIMIT = 120;
+let cacheWritesSincePrune = 0;
+
+const cacheKey = (url: string) => CACHE_PREFIX + url.replace(API_URL, '');
+
+function cacheWrite(url: string, data: unknown) {
+  try {
+    localStorage.setItem(cacheKey(url), JSON.stringify({ t: Date.now(), data }));
+  } catch {
+    pruneCache(true); // storage full: make room for next time
+  }
+  if (++cacheWritesSincePrune >= 25) {
+    cacheWritesSincePrune = 0;
+    pruneCache();
+  }
+}
+
+function cacheRead<T>(url: string): T | undefined {
+  try {
+    const raw = localStorage.getItem(cacheKey(url));
+    return raw ? (JSON.parse(raw).data as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function cacheKeys(): string[] {
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(CACHE_PREFIX)) keys.push(k);
+    }
+  } catch {
+    // storage unavailable
+  }
+  return keys;
+}
+
+/** Keeps the newest CACHE_LIMIT entries (or half of them when storage is full). */
+function pruneCache(aggressive = false) {
+  const entries = cacheKeys().map((k): [string, number] => {
+    try {
+      return [k, JSON.parse(localStorage.getItem(k) || '{}').t || 0];
+    } catch {
+      return [k, 0];
+    }
+  });
+  const keep = aggressive ? Math.floor(entries.length / 2) : CACHE_LIMIT;
+  if (entries.length <= keep) return;
+  entries.sort((a, b) => a[1] - b[1]);
+  for (const [k] of entries.slice(0, entries.length - keep)) localStorage.removeItem(k);
+}
+
+export function clearResponseCache() {
+  cacheKeys().forEach((k) => localStorage.removeItem(k));
 }
 
 function buildUrl(path: string, query?: Query) {
@@ -415,26 +508,34 @@ function buildUrl(path: string, query?: Query) {
   return url.toString();
 }
 
-let refreshing: Promise<boolean> | null = null;
+/** 'ok' = new access token; 'invalid' = refresh token rejected; 'network' = couldn't ask. */
+type RefreshResult = 'ok' | 'invalid' | 'network';
+let refreshing: Promise<RefreshResult> | null = null;
 
-async function refreshAccessToken(): Promise<boolean> {
+async function refreshAccessToken(): Promise<RefreshResult> {
   const refresh = tokens.refresh;
-  if (!refresh) return false;
+  if (!refresh) return 'invalid';
   if (!refreshing) {
-    refreshing = (async () => {
+    refreshing = (async (): Promise<RefreshResult> => {
       try {
-        const res = await fetch(buildUrl('/accounts/api/token/refresh/'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh }),
-          credentials: 'omit',
-        });
-        if (!res.ok) return false;
+        const res = await fetchWithTimeout(
+          buildUrl('/accounts/api/token/refresh/'),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh }),
+            credentials: 'omit',
+          },
+          15000,
+        );
+        if (res.status >= 500) return 'network';
+        if (!res.ok) return 'invalid';
         const data = await res.json();
         tokens.set(data.access);
-        return true;
+        return 'ok';
       } catch {
-        return false;
+        // Offline or too slow: keep the session and try again later.
+        return 'network';
       } finally {
         refreshing = null;
       }
@@ -443,30 +544,75 @@ async function refreshAccessToken(): Promise<boolean> {
   return refreshing;
 }
 
+class TimeoutError extends Error {}
+
+async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    throw timedOut ? new TimeoutError() : err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function send(path: string, opts: RequestOptions): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.auth !== false && tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
-  return fetch(buildUrl(path, opts.query), {
-    method: opts.method || 'GET',
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    // Never send the Django session cookie; it switches DRF to session auth + CSRF.
-    credentials: 'omit',
-  });
+  const method = opts.method || 'GET';
+  return fetchWithTimeout(
+    buildUrl(path, opts.query),
+    {
+      method,
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      // Never send the Django session cookie; it switches DRF to session auth + CSRF.
+      credentials: 'omit',
+    },
+    opts.timeout ?? (method === 'GET' ? 15000 : 25000),
+  );
 }
 
+const SLOW_MESSAGE = 'The network is too slow right now. Please try again.';
+
 export async function request<T = any>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const isRead = (opts.method || 'GET') === 'GET' && !opts.raw && opts.auth !== false;
+  const url = buildUrl(path, opts.query);
+
+  // No answer from the server: reads fall back to the last copy we saw; writes
+  // throw a network error (status 0) that the outbox turns into a queued entry.
+  const unreachable = (err: unknown): T => {
+    if (isRead) {
+      const cached = cacheRead<T>(url);
+      if (cached !== undefined) return cached;
+    }
+    throw new ApiError(0, null, err instanceof TimeoutError ? SLOW_MESSAGE : undefined);
+  };
+
   let res: Response;
   try {
     res = await send(path, opts);
-  } catch {
-    throw new ApiError(0, null);
+  } catch (err) {
+    return unreachable(err);
   }
 
   if (res.status === 401 && opts.auth !== false && tokens.refresh) {
-    if (await refreshAccessToken()) {
-      res = await send(path, opts);
+    const result = await refreshAccessToken();
+    if (result === 'ok') {
+      try {
+        res = await send(path, opts);
+      } catch (err) {
+        return unreachable(err);
+      }
+    } else if (result === 'network') {
+      return unreachable(null);
     } else {
       tokens.clear();
       window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
@@ -484,9 +630,18 @@ export async function request<T = any>(path: string, opts: RequestOptions = {}):
       data = text;
     }
   }
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) {
+    // Gateway errors (server restarting / unreachable behind the proxy) count as offline.
+    if (res.status >= 502 && res.status <= 504) return unreachable(null);
+    throw new ApiError(res.status, data);
+  }
+  if (isRead) cacheWrite(url, data);
+  window.dispatchEvent(new Event(API_REACHABLE_EVENT));
   return data as T;
 }
+
+/** Fired after every successful API response (the outbox uses it to start syncing). */
+export const API_REACHABLE_EVENT = 'money-logger:api-reachable';
 
 // ---------- Endpoints ----------
 
@@ -560,7 +715,8 @@ export const api = {
     }),
   getCategories: () =>
     request<{ categories: string[]; default_categories: string[]; used_categories: string[] }>('/ledger/api/categories/'),
-  getActivityLog: (query: Query = {}) => request<PageA<any>>('/ledger/api/activity-log/', { query }),
+  getActivityLog: (query: { page?: number; page_size?: number; action?: 'EDIT' | 'DELETE' } = {}) =>
+    request<ActivityLogPage>('/ledger/api/activity-log/', { query }),
 
   // What-If
   getWhatIf: () => request<{ whatif: boolean }>('/ledger/api/whatif/toggle/'),
@@ -594,9 +750,13 @@ export const api = {
   updateGoal: (id: number, body: Partial<Pick<ApiGoal, 'title' | 'icon' | 'description' | 'deadline' | 'status'>> & { target_amount?: number }) =>
     request<ApiGoal>(`/savings/api/goals/${id}/`, { method: 'PATCH', body }),
   deleteGoal: (id: number) => request(`/savings/api/goals/${id}/`, { method: 'DELETE' }),
-  addToGoal: (id: number, body: { amount: number; source: MoneyType; note?: string; date?: string }) =>
+  closeGoal: (id: number) =>
+    request<{ success: boolean; message: string; goal: ApiGoal }>(`/savings/api/goals/${id}/close/`, { method: 'POST' }),
+  reopenGoal: (id: number) =>
+    request<{ success: boolean; message: string; goal: ApiGoal }>(`/savings/api/goals/${id}/reopen/`, { method: 'POST' }),
+  addToGoal: (id: number, body: { amount: number | string; source: MoneyType; note?: string; date?: string; client_id?: string }) =>
     request<{ success: boolean; message: string; goal: ApiGoal }>(`/savings/api/goals/${id}/add/`, { method: 'POST', body }),
-  withdrawFromGoal: (id: number, body: { amount: number; source: MoneyType; spent_on?: string; note?: string; date?: string }) =>
+  withdrawFromGoal: (id: number, body: { amount: number | string; source: MoneyType; spent_on?: string; note?: string; date?: string; client_id?: string }) =>
     request<{ success: boolean; message: string; goal: ApiGoal }>(`/savings/api/goals/${id}/withdraw/`, { method: 'POST', body }),
   getGoalTransactions: (id: number, page = 1) =>
     request<{ count: number; next: string | null; previous: string | null; results: any[] }>(
@@ -612,7 +772,7 @@ export const api = {
   // Notes
   getNotes: (query: { category?: ApiNoteCategory; q?: string; page?: number; page_size?: number } = {}) =>
     request<NotesPage>('/notes/api/notes/', { query }),
-  createNote: (body: Partial<ApiNote> & { title: string; date: string }) =>
+  createNote: (body: Partial<ApiNote> & { title: string; date: string; client_id?: string }) =>
     request<ApiNote>('/notes/api/notes/', { method: 'POST', body }),
   updateNote: (id: number, body: Partial<ApiNote>) => request<ApiNote>(`/notes/api/notes/${id}/`, { method: 'PATCH', body }),
   deleteNote: (id: number) => request(`/notes/api/notes/${id}/`, { method: 'DELETE' }),
@@ -626,6 +786,21 @@ export const api = {
     request<AdminUsersPage>('/api/admin/users/', { query }),
   setAdminUserStatus: (id: number, is_active: boolean) =>
     request<{ success: boolean; is_active: boolean; message: string }>(`/api/admin/users/${id}/status/`, { method: 'POST', body: { is_active } }),
+  createAdminUser: (body: {
+    username: string;
+    email: string;
+    password: string;
+    first_name?: string;
+    last_name?: string;
+    is_admin?: boolean;
+    require_verification?: boolean;
+  }) => request<{ success: boolean; message: string; user: AdminUserRow }>('/api/admin/users/', { method: 'POST', body }),
+  /** Grant or remove superuser (admin panel) access. You can't change your own. */
+  setAdminUserRole: (id: number, is_admin: boolean) =>
+    request<{ success: boolean; is_admin: boolean; message: string; user: AdminUserRow }>(`/api/admin/users/${id}/admin/`, {
+      method: 'POST',
+      body: { is_admin },
+    }),
   /** Permanent. The backend only allows it for suspended accounts. */
   deleteAdminUser: (id: number) => request<{ success: boolean; message: string }>(`/api/admin/users/${id}/`, { method: 'DELETE' }),
   getTrash: () => request<{ items: TrashItem[] }>('/api/trash/'),

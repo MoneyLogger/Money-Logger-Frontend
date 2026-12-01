@@ -1,3 +1,5 @@
+
+import { formatINR } from './money';
 // Shared Recharts styling so every chart in the app looks the same on phone, tablet and desktop.
 
 /** ₹45k, ₹1.2L, ₹3.4Cr — short labels for chart axes. */
@@ -10,7 +12,7 @@ export function compactINR(value: number): string {
   return `${sign}₹${v}`;
 }
 
-export const inr = (value: number) => `₹${Number(value).toLocaleString('en-IN')}`;
+export const inr = (value: number) => formatINR(value);
 
 export const chartMargin = { top: 8, right: 8, left: 0, bottom: 0 };
 
