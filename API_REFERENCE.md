@@ -1285,6 +1285,32 @@ Admins can't be suspended or deleted: remove their admin access first.
 
 ---
 
+## 13b. Emails
+
+**Welcome email**: sent once, in the background, after a user's first successful sign-in (password login, email-code verification or Google). Accounts that existed before this feature are marked as already welcomed. If sending fails it is retried at the next sign-in.
+
+**Admin emails** (superuser only):
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET | `/api/admin/emails/` | `{results: EmailCampaign[]}` newest first |
+| POST | `/api/admin/emails/` | Draft (below). Creates the email with every recipient `pending` (unsubscribed users `skipped`). 400 if nobody would receive it. Nothing is sent yet. |
+| POST | `/api/admin/emails/preview/` | Draft. `{html, subject, recipients, unsubscribed}` rendered for the signed-in admin |
+| POST | `/api/admin/emails/test/` | Draft. Sends a `[Test]` copy to the signed-in admin only |
+| GET | `/api/admin/emails/<id>/` | Email + `deliveries[]` `{username, email, status: pending\|sent\|failed\|skipped, error, sent_at}` |
+| POST | `/api/admin/emails/<id>/send-batch/` | Sends the next 5 pending emails, returns counts + `done`. The admin page calls it until `done` (live progress; pauses if the page is closed). |
+| POST | `/api/admin/emails/<id>/retry/` | Failed → pending again (`requeued`) |
+
+Draft: `{subject, body, kind: "announcement"|"notice", audience: "all"|"new_7d"|"active_7d"|"inactive_14d"|"admins"|"selected", user_ids?: number[], button_text?, button_url?}`.
+`body` is plain text: blank line = paragraph, `**bold**`, `[text](https://url)`, `- bullet`; `{first_name}`, `{name}`, `{username}`, `{email}` are filled in per person (subject too). Announcements skip unsubscribed users and include an unsubscribe link; notices reach everyone.
+
+**User preferences** (email updates are **on by default** for every user; they can turn them off)
+
+| Method | Path | Body / notes |
+|---|---|---|
+| GET / PATCH | `/api/email/preferences/` | `{email_updates: bool}` (also in the login/profile `user` object) |
+| POST | `/api/email/unsubscribe/` | No login. `{token, subscribe?: bool}` → `{email (masked), email_updates}`. Token comes from the email's link `/unsubscribe?token=…` |
+
 ## 14. Endpoints to avoid
 
 These exist for the old server-rendered pages. Use the replacement instead.

@@ -78,7 +78,7 @@ export function DesktopNav({ items, isActive }: { items: NavItem[]; isActive: (p
           const Icon = item.icon;
           const active = isActive(item.path);
           return (
-            <Link key={item.path} to={item.path} className={tabClass(active)} aria-current={active ? 'page' : undefined}>
+            <Link key={item.path} to={item.path} data-tour={`nav-${item.path}`} className={tabClass(active)} aria-current={active ? 'page' : undefined}>
               {active && (
                 <motion.span
                   layoutId="activeNav"
@@ -99,6 +99,7 @@ export function DesktopNav({ items, isActive }: { items: NavItem[]; isActive: (p
                 className={`w-10 h-9 shrink-0 flex items-center justify-center rounded-xl transition-colors ${
                   hiddenActive ? 'bg-gradient-to-r from-blue-100 to-purple-100 text-blue-700' : 'text-gray-600 hover:bg-white/60 hover:text-gray-900'
                 }`}
+                data-tour="nav-more"
                 aria-label="More pages"
                 title="More"
               >

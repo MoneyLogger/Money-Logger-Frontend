@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { AuthSplit, PasswordInput, authButton, authInput, authLabel, authLink } from './AuthSplit';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
+import { CaptchaError, useRecaptcha } from '../../lib/recaptcha';
 
 export function Login() {
   const { login, isAuthenticated } = useAuth();
@@ -14,6 +15,7 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const captcha = useRecaptcha('login');
 
   const from = (location.state as { from?: string } | null)?.from || '/';
   if (isAuthenticated) return <Navigate to={from} replace />;
@@ -23,7 +25,8 @@ export function Login() {
     setError('');
     setLoading(true);
     try {
-      await login(email.trim(), password);
+      const token = await captcha.getToken();
+      await login(email.trim(), password, token);
       toast.success('Welcome back!');
       navigate(from, { replace: true });
     } catch (err) {
@@ -33,9 +36,10 @@ export function Login() {
         api.resendOtp({ user_id }).catch(() => {});
         navigate(`/verify-email?user_id=${user_id}&email=${encodeURIComponent(userEmail)}`);
       } else {
-        setError(errorMessage(err));
+        setError(err instanceof CaptchaError ? err.message : errorMessage(err));
       }
     } finally {
+      captcha.reset();
       setLoading(false);
     }
   };
@@ -78,9 +82,11 @@ export function Login() {
             Forgot Password?
           </Link>
         </div>
+        {captcha.widget}
         <button type="submit" disabled={loading} className={authButton}>
           {loading ? 'Signing in…' : 'Sign In'}
         </button>
+        {captcha.notice}
       </form>
 
       <GoogleSignInButton redirectTo={from} text="signin_with" />

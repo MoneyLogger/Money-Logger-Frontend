@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { api, errorMessage } from '../../lib/api';
 import { AuthShell, authButton, authInput } from './AuthShell';
+import { CaptchaError, useRecaptcha } from '../../lib/recaptcha';
 
 export function ForgotPassword() {
   const navigate = useNavigate();
@@ -12,17 +13,20 @@ export function ForgotPassword() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
+  const captcha = useRecaptcha('forgot_password');
 
   const requestCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
-      const data = await api.forgotPassword(email.trim());
+      const token = await captcha.getToken();
+      const data = await api.forgotPassword(email.trim(), token);
       toast.success(data.message);
       setStep('reset');
     } catch (err) {
-      toast.error(errorMessage(err));
+      toast.error(err instanceof CaptchaError ? err.message : errorMessage(err));
     } finally {
+      captcha.reset();
       setLoading(false);
     }
   };
@@ -65,9 +69,11 @@ export function ForgotPassword() {
             <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
             <input type="email" className={authInput} value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
+          {captcha.widget}
           <button type="submit" disabled={loading} className={authButton}>
             {loading ? 'Sending…' : 'Send code'}
           </button>
+          {captcha.notice}
         </form>
       ) : (
         <form onSubmit={resetPassword} className="space-y-5">

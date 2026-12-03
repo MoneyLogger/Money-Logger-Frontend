@@ -1,3 +1,6 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+
+/* reCAPTCHA v3: the badge is replaced by the text notice under the auth forms (allowed by Google). */
+.grecaptcha-badge { visibility: hidden; }

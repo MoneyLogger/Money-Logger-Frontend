@@ -1,10 +1,13 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { api, tokens, getStoredUser, storeUser, ApiUser, AUTH_EXPIRED_EVENT } from '../lib/api';
+import { identifyClarityUser } from '../lib/clarity';
 
 interface AuthContextType {
   user: ApiUser | null;
   isAuthenticated: boolean;
-  login: (emailOrUsername: string, password: string) => Promise<void>;
+  login: (emailOrUsername: string, password: string, recaptchaToken?: string) => Promise<void>;
+  /** Merge fresh fields (e.g. after a profile edit) into the signed-in user. */
+  updateUser: (patch: Partial<ApiUser>) => void;
   completeLogin: (access: string, refresh: string, user: ApiUser) => void;
   logout: () => Promise<void>;
   /** True once the start-up profile refresh has finished (or wasn't needed). */
@@ -24,12 +27,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (emailOrUsername: string, password: string) => {
-      const data = await api.login(emailOrUsername, password);
+    async (emailOrUsername: string, password: string, recaptchaToken?: string) => {
+      const data = await api.login(emailOrUsername, password, recaptchaToken);
       completeLogin(data.access, data.refresh, data.user);
     },
     [completeLogin],
   );
+
+  const updateUser = useCallback((patch: Partial<ApiUser>) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const merged = { ...prev, ...patch };
+      storeUser(merged);
+      return merged;
+    });
+  }, []);
+
+  // Session analytics: tie the session to the numeric account id (no email / name).
+  useEffect(() => {
+    identifyClarityUser(user?.id);
+  }, [user?.id]);
 
   const logout = useCallback(async () => {
     const refresh = tokens.refresh;
@@ -71,7 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, login, completeLogin, logout, profileChecked }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, login, completeLogin, updateUser, logout, profileChecked }}>
       {children}
     </AuthContext.Provider>
   );

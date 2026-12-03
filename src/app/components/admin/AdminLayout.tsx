@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router';
 import { motion } from 'motion/react';
-import { LayoutDashboard, Users, Trash2, ArrowLeft, Menu, Shield, LogOut, ChevronsLeft, ChevronsRight, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Users, Mail, Trash2, ArrowLeft, Menu, Shield, LogOut, ChevronsLeft, ChevronsRight, ChevronRight } from 'lucide-react';
 import { BrandLogo } from '../BrandLogo';
 import { useAuth } from '../../context/AuthContext';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../ui/sheet';
@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../ui/sheet';
 const navItems = [
   { path: '/admin', icon: LayoutDashboard, label: 'Overview', exact: true },
   { path: '/admin/users', icon: Users, label: 'Users' },
+  { path: '/admin/emails', icon: Mail, label: 'Emails' },
   { path: '/admin/trash', icon: Trash2, label: 'Trash' },
 ];
 
@@ -190,7 +191,7 @@ export function AdminLayout() {
           </div>
         </header>
 
-        <main className="px-3 sm:px-6 lg:px-8 py-5 sm:py-8 pb-[calc(2rem+env(safe-area-inset-bottom))] max-w-[1400px]">
+        <main data-clarity-mask="true" className="px-3 sm:px-6 lg:px-8 py-5 sm:py-8 pb-[calc(2rem+env(safe-area-inset-bottom))] max-w-[1400px]">
           <Outlet />
         </main>
       </div>

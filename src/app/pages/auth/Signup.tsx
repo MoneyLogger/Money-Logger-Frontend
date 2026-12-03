@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { AuthSplit, PasswordInput, authButton, authInput, authLabel, authLink } from './AuthSplit';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
+import { CaptchaError, useRecaptcha } from '../../lib/recaptcha';
 
 type Field = 'username' | 'email' | 'password' | 'confirm_password';
 
@@ -15,6 +16,7 @@ export function Signup() {
   const [agreed, setAgreed] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<Field | 'error', string>>>({});
   const [loading, setLoading] = useState(false);
+  const captcha = useRecaptcha('signup');
 
   if (isAuthenticated) return <Navigate to="/" replace />;
 
@@ -33,7 +35,8 @@ export function Signup() {
     setFieldErrors({});
     setLoading(true);
     try {
-      const data = await api.signup({ ...form, username: form.username.trim(), email: form.email.trim() });
+      const recaptcha_token = await captcha.getToken();
+      const data = await api.signup({ ...form, username: form.username.trim(), email: form.email.trim(), recaptcha_token });
       toast.success(data.message);
       navigate(`/verify-email?user_id=${data.user_id}&email=${encodeURIComponent(data.email)}`);
     } catch (err) {
@@ -42,9 +45,10 @@ export function Signup() {
         for (const [k, v] of Object.entries(err.data)) errs[k] = Array.isArray(v) ? String(v[0]) : String(v);
         setFieldErrors(errs);
       } else {
-        setFieldErrors({ error: errorMessage(err) });
+        setFieldErrors({ error: err instanceof CaptchaError ? err.message : errorMessage(err) });
       }
     } finally {
+      captcha.reset();
       setLoading(false);
     }
   };
@@ -95,9 +99,11 @@ export function Signup() {
           <span>I agree to the Terms of Service &amp; Privacy Policy</span>
         </label>
 
+        {captcha.widget}
         <button type="submit" disabled={loading} className={authButton}>
           {loading ? 'Creating account…' : 'Create Account'}
         </button>
+        {captcha.notice}
       </form>
 
       <GoogleSignInButton redirectTo="/" text="signup_with" />

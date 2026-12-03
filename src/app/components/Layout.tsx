@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router';
-import { LayoutDashboard, Target, BarChart3, Plus, Heart, StickyNote, Vault, Shield, FlaskConical, LogOut, Download, User, MoreVertical, X, FileSpreadsheet, History } from 'lucide-react';
+import { LayoutDashboard, Target, BarChart3, Plus, Heart, StickyNote, Vault, Shield, FlaskConical, LogOut, Download, User, MoreVertical, X, FileSpreadsheet, History, Compass, UserCog, ChevronRight } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { SyncStatus } from './SyncStatus';
 import { motion, AnimatePresence } from 'motion/react';
@@ -12,6 +12,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from './ui/alert-dialog';
 import { Drawer, DrawerContent, DrawerTitle, DrawerDescription } from './ui/drawer';
 import { DesktopNav } from './DesktopNav';
+import { ProductTour, startTour } from './ProductTour';
+import { EmailUpdatesToggle } from './EmailUpdatesToggle';
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -101,8 +103,11 @@ export function Layout() {
             <div className="flex-1 md:hidden" />
 
             <div className="flex items-center gap-2 shrink-0">
-              <SyncStatus />
+              <span data-tour="sync" className="inline-flex empty:hidden">
+                <SyncStatus />
+              </span>
               <button
+                data-tour="whatif"
                 onClick={toggleWhatIf}
                 className={`flex items-center gap-1.5 px-2.5 md:px-3 py-2 rounded-xl border text-sm font-medium transition-all ${
                   whatIf
@@ -112,10 +117,20 @@ export function Layout() {
                 title="What-If mode: try out spending without saving it"
               >
                 <FlaskConical className="w-4 h-4" />
-                <span className="md:hidden xl:inline whitespace-nowrap">{whatIf ? 'Exit What-If' : 'What-If'}</span>
+                <span className="md:hidden xl:inline whitespace-nowrap max-[379px]:hidden">{whatIf ? 'Exit What-If' : 'What-If'}</span>
+              </button>
+              <button
+                data-tour="tour"
+                onClick={startTour}
+                className="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl border border-gray-200 bg-white/60 text-gray-600 hover:text-gray-900"
+                title="Take the tour"
+                aria-label="Take the tour"
+              >
+                <Compass className="w-4 h-4" />
               </button>
               <Link
                 to="/add"
+                data-tour="add"
                 className="hidden md:flex items-center gap-2 px-3 lg:px-4 py-2 bg-gradient-to-r from-blue-600 to-purple-600 text-white text-sm font-semibold rounded-xl shadow-sm hover:shadow-lg transition-shadow"
                 title="Add Transaction"
               >
@@ -125,6 +140,7 @@ export function Layout() {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
+                    data-tour="profile"
                     className="hidden md:flex w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 text-white font-bold items-center justify-center shadow"
                     title={user?.username}
                   >
@@ -136,6 +152,10 @@ export function Layout() {
                     <p className="font-semibold">{user?.username}</p>
                     <p className="text-xs text-gray-500 font-normal truncate">{user?.email}</p>
                   </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate('/profile')}>
+                    <UserCog className="w-4 h-4 mr-2" /> Profile &amp; password
+                  </DropdownMenuItem>
                   {user?.is_admin && (
                     <>
                       <DropdownMenuSeparator />
@@ -145,6 +165,13 @@ export function Layout() {
                     </>
                   )}
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={(e) => e.preventDefault()} className="p-0">
+                    <EmailUpdatesToggle className="px-2 py-1.5 text-sm" />
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={startTour}>
+                    <Compass className="w-4 h-4 mr-2" /> Take the tour
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => handleExport('excel')}>
                     <Download className="w-4 h-4 mr-2" /> Export to Excel
                   </DropdownMenuItem>
@@ -163,7 +190,8 @@ export function Layout() {
       </header>
 
       {/* Main Content — extra bottom padding on mobile so nothing hides behind the bottom bar */}
-      <main className="w-full px-3 sm:px-6 lg:px-8 2xl:px-10 pt-4 sm:pt-6 md:pt-8 pb-[calc(10rem+env(safe-area-inset-bottom))] md:pb-10">
+      {/* data-clarity-mask: session recordings never show amounts, notes or names */}
+      <main data-clarity-mask="true" className="w-full px-3 sm:px-6 lg:px-8 2xl:px-10 pt-4 sm:pt-6 md:pt-8 pb-[calc(10rem+env(safe-area-inset-bottom))] md:pb-10">
         <Outlet />
       </main>
 
@@ -178,6 +206,7 @@ export function Layout() {
           >
             <Link
               to="/add"
+              data-tour="add-mobile"
               aria-label="Add Transaction"
               className="flex items-center justify-center w-14 h-14 bg-gradient-to-br from-blue-600 to-purple-600 text-white rounded-full shadow-xl shadow-purple-500/30 transition-transform active:scale-95"
             >
@@ -199,6 +228,7 @@ export function Layout() {
                 <Link
                   key={item.path}
                   to={item.path}
+                  data-tour={`nav-${item.path}`}
                   className={`relative flex flex-col items-center gap-1 py-1.5 rounded-xl transition-colors ${
                     active ? 'text-blue-600' : 'text-gray-500 active:text-gray-800'
                   }`}
@@ -215,6 +245,7 @@ export function Layout() {
               );
             })}
           <button
+            data-tour="more-mobile"
             onClick={() => setMoreOpen(true)}
             className={`relative flex flex-col items-center gap-1 py-1.5 rounded-xl transition-colors ${
               moreActive ? 'text-blue-600' : 'text-gray-500 active:text-gray-800'
@@ -248,15 +279,20 @@ export function Layout() {
             </div>
             <DrawerDescription className="sr-only">Navigation, export and account options</DrawerDescription>
 
-            <div className="flex items-center gap-3 p-3 mb-1 rounded-xl bg-gradient-to-r from-blue-100/50 to-purple-100/50">
+            <Link
+              to="/profile"
+              className="flex items-center gap-3 p-3 mb-1 rounded-xl bg-gradient-to-r from-blue-100/50 to-purple-100/50 active:opacity-80"
+            >
               <div className="w-10 h-10 shrink-0 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-base">
                 {initial ?? <User className="w-5 h-5" />}
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-gray-900 truncate">{user?.username}</p>
                 <p className="text-xs text-gray-500 truncate">{user?.email}</p>
+                <p className="text-[11px] font-semibold text-purple-700 mt-0.5">Profile &amp; password</p>
               </div>
-            </div>
+              <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+            </Link>
 
             <div className="h-px bg-gray-200 my-1.5" />
 
@@ -282,6 +318,17 @@ export function Layout() {
                 <span>Admin panel</span>
               </Link>
             )}
+            <button
+              onClick={() => {
+                setMoreOpen(false);
+                startTour();
+              }}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-gray-700 active:bg-blue-500/10 text-left"
+            >
+              <Compass className="w-5 h-5" />
+              <span>Take the tour</span>
+            </button>
+            <EmailUpdatesToggle className="px-3 py-2.5 rounded-xl text-sm font-medium text-gray-700 active:bg-blue-500/10 [&>svg]:w-5 [&>svg]:h-5" />
             <button
               onClick={() => handleExport('excel')}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-gray-700 active:bg-blue-500/10 text-left"
@@ -309,6 +356,8 @@ export function Layout() {
           </div>
         </DrawerContent>
       </Drawer>
+
+      <ProductTour />
 
       <AlertDialog open={confirmWhatIfOff} onOpenChange={setConfirmWhatIfOff}>
         <AlertDialogContent className="bg-white">

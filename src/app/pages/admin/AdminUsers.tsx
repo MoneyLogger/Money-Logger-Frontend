@@ -161,9 +161,11 @@ export function AdminUsers() {
         <DropdownMenuContent align="end" className="w-52 bg-white">
           {user.email && (
             <DropdownMenuItem asChild>
-              <a href={`mailto:${user.email}`}>
-                <Mail className="w-4 h-4 mr-2" /> Email user
-              </a>
+              <Link
+                to={`/admin/emails/new?${new URLSearchParams({ to: String(user.id), name: user.name || user.username, email: user.email })}`}
+              >
+                <Mail className="w-4 h-4 mr-2" /> Send email
+              </Link>
             </DropdownMenuItem>
           )}
           {!locked && (

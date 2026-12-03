@@ -20,6 +20,24 @@ export interface ApiUser {
   is_email_verified?: boolean;
   /** Superuser: may open the admin panel. Missing on sessions stored before this field existed. */
   is_admin?: boolean;
+  /** Admin announcement emails. On by default; false only if the user turned them off. */
+  email_updates?: boolean;
+  first_name?: string;
+  last_name?: string;
+  /** False for Google-only accounts that never set a password. */
+  has_password?: boolean;
+  date_joined?: string;
+}
+
+export interface ProfileStats {
+  has_data: boolean;
+  tx_count: number;
+  total_income: number;
+  total_expense: number;
+  avg_month_expense: number;
+  top_category: string | null;
+  top_category_amount: number;
+  [key: string]: unknown;
 }
 
 export interface PageA<T> {
@@ -339,6 +357,53 @@ export interface AdminOverview {
   attention: { at_risk_users: number; suspended_users: number; trash_items: number };
 }
 
+export type EmailAudience = 'all' | 'new_7d' | 'active_7d' | 'inactive_14d' | 'admins' | 'selected';
+export type EmailKind = 'announcement' | 'notice';
+
+export interface EmailDraft {
+  subject: string;
+  body: string;
+  kind: EmailKind;
+  audience: EmailAudience;
+  user_ids?: number[];
+  button_text?: string;
+  button_url?: string;
+}
+
+export interface EmailCampaign {
+  id: number;
+  subject: string;
+  body: string;
+  kind: EmailKind;
+  audience: EmailAudience;
+  audience_label: string;
+  button_text: string;
+  button_url: string;
+  created_by: string | null;
+  created_at: string;
+  finished_at: string | null;
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  pending: number;
+  done: boolean;
+}
+
+export type EmailDeliveryStatus = 'pending' | 'sent' | 'failed' | 'skipped';
+
+export interface EmailCampaignDetail extends EmailCampaign {
+  deliveries: {
+    id: number;
+    user_id: number | null;
+    username: string | null;
+    email: string;
+    status: EmailDeliveryStatus;
+    error: string;
+    sent_at: string | null;
+  }[];
+}
+
 export type AdminUserFilter = 'all' | 'active' | 'at_risk' | 'suspended' | 'admins';
 export type AdminUserSort = 'joined' | 'name' | 'balance' | 'savings_rate' | 'last_active';
 
@@ -647,7 +712,7 @@ export const API_REACHABLE_EVENT = 'money-logger:api-reachable';
 
 export const api = {
   // Auth (public)
-  signup: (body: { username: string; email: string; password: string; confirm_password: string }) =>
+  signup: (body: { username: string; email: string; password: string; confirm_password: string; recaptcha_token?: string }) =>
     request<{ message: string; user_id: number; email: string }>('/accounts/api/signup/', { method: 'POST', body, auth: false }),
   verifyOtp: (user_id: number, otp: string) =>
     request<{ message: string; tokens: { access: string; refresh: string }; user: ApiUser }>('/accounts/api/verify-otp/', {
@@ -657,10 +722,10 @@ export const api = {
     }),
   resendOtp: (body: { user_id: number } | { email: string }) =>
     request<{ message: string }>('/accounts/api/resend-otp/', { method: 'POST', body, auth: false }),
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, recaptcha_token?: string) =>
     request<{ access: string; refresh: string; user: ApiUser }>('/accounts/api/login/', {
       method: 'POST',
-      body: { email, password },
+      body: { email, password, recaptcha_token },
       auth: false,
     }),
   google: (id_token: string) =>
@@ -670,17 +735,18 @@ export const api = {
       auth: false,
     }),
   logout: (refresh: string) => request('/accounts/api/logout/', { method: 'POST', body: { refresh }, auth: false }),
-  forgotPassword: (email: string) =>
-    request<{ message: string; email: string }>('/accounts/api/forgot-password/', { method: 'POST', body: { email }, auth: false }),
+  forgotPassword: (email: string, recaptcha_token?: string) =>
+    request<{ message: string; email: string }>('/accounts/api/forgot-password/', { method: 'POST', body: { email, recaptcha_token }, auth: false }),
   resetPassword: (body: { email: string; otp: string; new_password: string; confirm_password: string }) =>
     request<{ message: string }>('/accounts/api/change-password/', { method: 'POST', body, auth: false }),
 
   // Profile
-  getProfile: () => request<{ user: ApiUser; stats: Record<string, any> }>('/accounts/api/profile/'),
-  updateProfile: (body: Partial<Pick<ApiUser, 'email' | 'mobile_number'>>) =>
-    request('/accounts/api/profile/', { method: 'PATCH', body }),
-  verifyNewEmail: (otp: string) => request('/accounts/api/profile/verify-email/', { method: 'POST', body: { otp } }),
-  changePassword: (body: { old_password: string; new_password: string; confirm_password: string }) =>
+  getProfile: () => request<{ user: ApiUser; stats: ProfileStats }>('/accounts/api/profile/'),
+  updateProfile: (body: Partial<Pick<ApiUser, 'email' | 'mobile_number' | 'first_name' | 'last_name'>>) =>
+    request<{ message: string; user?: ApiUser; email_change_target?: string }>('/accounts/api/profile/', { method: 'PATCH', body }),
+  verifyNewEmail: (otp: string, email_change_target?: string) =>
+    request<{ message: string; user: ApiUser }>('/accounts/api/profile/verify-email/', { method: 'POST', body: { otp, email_change_target } }),
+  changePassword: (body: { old_password?: string; new_password: string; confirm_password: string }) =>
     request<{ message: string }>('/accounts/api/profile/change-password/', { method: 'POST', body }),
 
   // Dashboard & analytics
@@ -803,6 +869,25 @@ export const api = {
     }),
   /** Permanent. The backend only allows it for suspended accounts. */
   deleteAdminUser: (id: number) => request<{ success: boolean; message: string }>(`/api/admin/users/${id}/`, { method: 'DELETE' }),
+  // Admin emails
+  getAdminEmails: () => request<{ results: EmailCampaign[] }>('/api/admin/emails/'),
+  getAdminEmail: (id: number) => request<EmailCampaignDetail>(`/api/admin/emails/${id}/`),
+  previewAdminEmail: (body: EmailDraft) =>
+    request<{ html: string; subject: string; recipients: number; unsubscribed: number }>('/api/admin/emails/preview/', { method: 'POST', body }),
+  testAdminEmail: (body: EmailDraft) =>
+    request<{ success: boolean; message: string }>('/api/admin/emails/test/', { method: 'POST', body }),
+  createAdminEmail: (body: EmailDraft) => request<EmailCampaign>('/api/admin/emails/', { method: 'POST', body }),
+  sendAdminEmailBatch: (id: number) => request<EmailCampaign>(`/api/admin/emails/${id}/send-batch/`, { method: 'POST' }),
+  retryAdminEmail: (id: number) =>
+    request<EmailCampaign & { requeued: number }>(`/api/admin/emails/${id}/retry/`, { method: 'POST' }),
+
+  // Email preferences (on by default)
+  getEmailPreferences: () => request<{ email_updates: boolean }>('/api/email/preferences/'),
+  setEmailPreferences: (email_updates: boolean) =>
+    request<{ email_updates: boolean; message: string }>('/api/email/preferences/', { method: 'PATCH', body: { email_updates } }),
+  unsubscribe: (token: string, subscribe = false) =>
+    request<{ email: string; email_updates: boolean }>('/api/email/unsubscribe/', { method: 'POST', body: { token, subscribe }, auth: false }),
+
   getTrash: () => request<{ items: TrashItem[] }>('/api/trash/'),
   restoreTrash: (model_type: TrashModelType, item_id: number) =>
     request('/api/trash/restore/', { method: 'POST', body: { model_type, item_id } }),
